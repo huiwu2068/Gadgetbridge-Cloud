@@ -4,6 +4,7 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import nodomain.freeyourgadget.gadgetbridge.model.ActivitySample
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.RecordType
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -81,8 +82,32 @@ class ActivitySampleSliceBoundaryTest {
     fun clientRecordVersion_carriesSuppliedVersion_notMetricValue() {
         val base = Metadata.autoRecorded(Device(Device.TYPE_WATCH, "Acme", "Band"))
         val version = 1_700_000_500_000L
-        val meta = clientRecordMetadata(base, "steps", endEpoch, version)
+        val meta = clientRecordMetadata(base, RecordType.STEPS, endEpoch, version)
         assertEquals(version, meta.clientRecordVersion)
+    }
+
+    @Test
+    fun clientRecordMetadata_preservesRecordingMethod() {
+        val device = Device(Device.TYPE_WATCH, "Acme", "Band")
+        val expectedMethods = listOf(
+            Metadata.RECORDING_METHOD_AUTOMATICALLY_RECORDED,
+            Metadata.RECORDING_METHOD_ACTIVELY_RECORDED,
+            Metadata.RECORDING_METHOD_MANUAL_ENTRY,
+            Metadata.RECORDING_METHOD_UNKNOWN
+        )
+        val baseMetadata = listOf(
+            Metadata.autoRecorded(device),
+            Metadata.activelyRecorded(device),
+            Metadata.manualEntry(device),
+            Metadata.unknownRecordingMethod("base", 1L, device)
+        )
+
+        baseMetadata.zip(expectedMethods).forEach { (base, expectedMethod) ->
+            val metadata = clientRecordMetadata(base, RecordType.STEPS, endEpoch, 2L)
+
+            assertEquals(expectedMethod, metadata.recordingMethod)
+            assertEquals(2L, metadata.clientRecordVersion)
+        }
     }
 
     // The dedup key (clientRecordId) is fixed by type + device + timestamp and must not vary with the
@@ -90,8 +115,8 @@ class ActivitySampleSliceBoundaryTest {
     @Test
     fun clientRecordId_independentOfVersion() {
         val base = Metadata.autoRecorded(Device(Device.TYPE_WATCH, "Acme", "Band"))
-        val low = clientRecordMetadata(base, "steps", endEpoch, 1L)
-        val high = clientRecordMetadata(base, "steps", endEpoch, 999L)
+        val low = clientRecordMetadata(base, RecordType.STEPS, endEpoch, 1L)
+        val high = clientRecordMetadata(base, RecordType.STEPS, endEpoch, 999L)
         assertEquals(low.clientRecordId, high.clientRecordId)
     }
 

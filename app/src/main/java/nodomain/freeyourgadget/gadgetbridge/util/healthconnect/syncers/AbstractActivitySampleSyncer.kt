@@ -1,4 +1,4 @@
-/*  Copyright (C) 2025 Gideon Zenz
+/*  Copyright (C) 2025-2026 Gideon Zenz, Thomas Kuehne
 
     This file is part of Gadgetbridge.
 
@@ -17,12 +17,12 @@
 package nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers
 
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.metadata.Metadata
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
 import nodomain.freeyourgadget.gadgetbridge.model.ActivitySample
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectUtils
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.RecordType
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.SyncRunContext
 import org.slf4j.Logger
 import java.time.Duration
 import java.time.Instant
@@ -114,7 +114,8 @@ internal abstract class AbstractActivitySampleSyncer<TRecord : Record> : Activit
                 )
                 continue
             }
-            val record = convertMinute(endTs, minuteSamples, zoneId.rules.getOffset(endTs), metadata, deviceName, version)
+            val record =
+                convertMinute(endTs, minuteSamples, zoneId.rules.getOffset(endTs), metadata, deviceName, version)
             if (record == null) {
                 skipped++
                 continue
@@ -140,7 +141,20 @@ internal abstract class AbstractActivitySampleSyncer<TRecord : Record> : Activit
         version: Long
     ): TRecord?
 
-    override suspend fun sync(
+    override suspend fun sync(slice: SyncSliceContext, deviceSamples: List<ActivitySample>): SyncerStatistics =
+        syncWithRunContext(
+            slice.healthConnectClient,
+            slice.gbDevice,
+            slice.metadata,
+            slice.runContext.zoneId,
+            slice.sliceStartBoundary,
+            slice.sliceEndBoundary,
+            slice.grantedPermissions,
+            deviceSamples,
+            slice.runContext
+        )
+
+    private suspend fun syncWithRunContext(
         healthConnectClient: HealthConnectClient,
         gbDevice: GBDevice,
         metadata: Metadata,
@@ -148,22 +162,27 @@ internal abstract class AbstractActivitySampleSyncer<TRecord : Record> : Activit
         sliceStartBoundary: Instant,
         sliceEndBoundary: Instant,
         grantedPermissions: Set<String>,
-        deviceSamples: List<ActivitySample>
+        deviceSamples: List<ActivitySample>,
+        runContext: SyncRunContext
     ): SyncerStatistics {
         val deviceName = gbDevice.aliasOrName
-        val recordTypeName = recordClass.simpleName ?: "Unknown"
+        val recordType = RecordType.forGenericRecordClass(recordClass)
+        val recordTypeName = recordType.displayName
 
         // 1. Permission Check
-        if (HealthPermission.getWritePermission(recordClass) !in grantedPermissions) {
+        if (recordType.writePermissions.none { it in grantedPermissions }) {
             logger.info("Skipping $recordTypeName sync for device '$deviceName'; $recordTypeName permission not granted.")
-            return SyncerStatistics(recordType = recordTypeName)
+            return SyncerStatistics(
+                recordKind = recordType,
+                skippedReason = "Missing write permission for $recordTypeName"
+            )
         }
 
         // 2. Relevant Input Data Check
         val relevantSamples = deviceSamples.sortedBy { it.timestamp }
         if (relevantSamples.isEmpty()) {
             logger.info("No relevant step samples (>0) for device '$deviceName' in the provided deviceSamples for slice $sliceStartBoundary to $sliceEndBoundary.")
-            return SyncerStatistics(recordType = recordTypeName)
+            return SyncerStatistics(recordKind = recordType)
         }
 
         logger.info("Processing ${relevantSamples.size} samples for steps for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
@@ -173,7 +192,7 @@ internal abstract class AbstractActivitySampleSyncer<TRecord : Record> : Activit
         // version on a clientRecordId collision, so the freshest (most complete) re-read wins even
         // when a value is revised downward. Must not be the metric value itself: a downward
         // correction would then carry a lower version and be silently ignored.
-        val recordVersion = System.currentTimeMillis()
+        val recordVersion = runContext.syncVersion
 
         val built = buildRecords(
             relevantSamples, offset, metadata, deviceName, recordVersion, sliceStartBoundary, sliceEndBoundary
@@ -185,21 +204,19 @@ internal abstract class AbstractActivitySampleSyncer<TRecord : Record> : Activit
         // 3. No Valid Records to Insert
         if (recordsToInsert.isEmpty()) {
             logger.info("No valid $recordTypeName created for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary after processing ${relevantSamples.size} samples.")
-            return SyncerStatistics(recordsSkipped = skippedCount, recordType = recordTypeName)
+            return SyncerStatistics(recordsSkipped = skippedCount, recordKind = recordType)
         }
 
-        // 4. Insertion (with chunking)
+        // 4. Insertion
         logger.info("Attempting to insert ${recordsToInsert.size} $recordTypeName(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
-        for (chunk in recordsToInsert.chunked(HealthConnectUtils.CHUNK_SIZE)) {
-            HealthConnectUtils.insertRecords(chunk, healthConnectClient)
-        }
+        runContext.recordWriter.insertRecords(recordsToInsert, healthConnectClient)
 
         logger.info("Successfully inserted ${recordsToInsert.size} $recordTypeName(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
         return SyncerStatistics(
             recordsSynced = recordsToInsert.size,
             recordsSkipped = skippedCount,
-            recordType = recordTypeName,
-            latestRecordTimestamp = latestSyncedTimestamp
+            recordKind = recordType,
+            checkpoint = latestSyncedTimestamp
         )
     }
 }

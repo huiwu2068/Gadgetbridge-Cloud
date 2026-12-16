@@ -59,9 +59,16 @@ class HeartRateSyncerTest {
     private fun syncInto(client: CapturingClient, startTs: Int, endTs: Int, samples: List<ActivitySample>) {
         runBlocking {
             HeartRateSyncer.sync(
-                client, gbDevice, metadata, zoneId,
-                Instant.ofEpochSecond(startTs.toLong()), Instant.ofEpochSecond(endTs.toLong()),
-                grantedPermissions, samples
+                SyncerTestFactory.slice(
+                    client = client,
+                    device = gbDevice,
+                    metadata = metadata,
+                    zoneId = zoneId,
+                    start = Instant.ofEpochSecond(startTs.toLong()),
+                    end = Instant.ofEpochSecond(endTs.toLong()),
+                    permissions = grantedPermissions
+                ),
+                samples
             )
         }
     }
@@ -98,8 +105,25 @@ class HeartRateSyncerTest {
 
     @Test
     fun validRange_isSynced() {
-        val bpm = syncBpm(listOf(1, 300))
-        assertEquals(listOf(1L, 300L), bpm)
+        val bpm = syncBpm(listOf(1, 299, 300))
+        assertEquals(listOf(1L, 299L, 300L), bpm)
+    }
+
+    @Test
+    fun retryUsesStableClientRecordId() {
+        val baseTs = 1_700_000_000
+        val samples = listOf(hrSample(baseTs, 60), hrSample(baseTs + 60, 62))
+        val client = CapturingClient()
+
+        syncInto(client, baseTs - 1, baseTs + 600, samples)
+        syncInto(client, baseTs - 1, baseTs + 600, samples)
+
+        val clientRecordIds = client.inserted
+            .filterIsInstance<HeartRateRecord>()
+            .map { it.metadata.clientRecordId }
+        assertEquals(2, clientRecordIds.size)
+        assertTrue(clientRecordIds.first() != null)
+        assertEquals(clientRecordIds.first(), clientRecordIds.last())
     }
 
     @Test
@@ -141,14 +165,21 @@ class HeartRateSyncerTest {
         val client = CapturingClient()
         val first = runBlocking {
             HeartRateSyncer.sync(
-                client, gbDevice, metadata, zoneId,
-                Instant.ofEpochSecond(baseTs - 1L), Instant.ofEpochSecond(baseTs + 600L),
-                grantedPermissions, samples
+                SyncerTestFactory.slice(
+                    client = client,
+                    device = gbDevice,
+                    metadata = metadata,
+                    zoneId = zoneId,
+                    start = Instant.ofEpochSecond(baseTs - 1L),
+                    end = Instant.ofEpochSecond(baseTs + 600L),
+                    permissions = grantedPermissions
+                ),
+                samples
             )
         }
-        assertEquals(Instant.ofEpochSecond(baseTs + 60L), first.latestRecordTimestamp)
+        assertEquals(Instant.ofEpochSecond(baseTs + 60L), first.checkpoint)
         val withNewSample = samples + hrSample(baseTs + 120, 64)
-        syncInto(client, first.latestRecordTimestamp!!.epochSecond.toInt(), baseTs + 600, withNewSample)
+        syncInto(client, first.checkpoint!!.epochSecond.toInt(), baseTs + 600, withNewSample)
         assertEquals(listOf(60L, 62L, 64L), bpmOf(client))
     }
 

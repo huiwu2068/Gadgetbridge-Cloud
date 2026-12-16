@@ -1,6 +1,5 @@
 package nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers
 
-import android.content.Context
 import androidx.health.connect.client.records.ExerciseSegment
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.Record
@@ -15,7 +14,6 @@ import nodomain.freeyourgadget.gadgetbridge.model.DeviceType
 import nodomain.freeyourgadget.gadgetbridge.service.devices.garmin.fit.enums.ExerciseCategory
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.mockito.Mockito
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -25,7 +23,6 @@ class RecordedWorkoutSyncerSegmentsTest {
     private val metadata = Metadata.unknownRecordingMethod(
         Device(type = Device.TYPE_WATCH, manufacturer = "test", model = "test")
     )
-    private val context: Context = Mockito.mock(Context::class.java)
 
     @Test
     fun detailedWorkoutKeepsSetSegmentsOnTheSessionRecord() {
@@ -33,28 +30,25 @@ class RecordedWorkoutSyncerSegmentsTest {
         val end = Instant.ofEpochSecond(3000)
         val workout = BaseActivitySummary()
         workout.name = "Legs"
-        val records = mutableListOf<Record>()
-
-        RecordedWorkoutSyncer.processDetailedWorkout(
-            workout,
-            ActivityTrack(),
-            listOf(ActivityPoint()),
-            listOf(
-                ActivityTrack.SetInfo(1100L, 60.0, 10, null, 1, null, 0, ExerciseCategory.CATEGORY_SQUAT, null)
-            ),
-            start,
-            end,
-            ZoneOffset.UTC,
-            ZoneOffset.UTC,
-            metadata,
-            1L,
-            0L,
-            emptySet(),
-            records,
-            device,
-            ActivityKind.STRENGTH_TRAINING,
-            ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
-            context
+        val records = WorkoutRecordBuilder.buildDetailed(
+            WorkoutBuildContext(
+                workout = workout,
+                activityTrack = ActivityTrack(),
+                activityPoints = listOf(ActivityPoint()),
+                sets = listOf(ActivityTrack.SetInfo(1100L, 60.0, 10, null, 1, null, 0, ExerciseCategory.CATEGORY_SQUAT, null)),
+                startTime = start,
+                endTime = end,
+                startOffset = ZoneOffset.UTC,
+                endOffset = ZoneOffset.UTC,
+                metadata = metadata,
+                workoutId = 1L,
+                recordVersion = 0L,
+                grantedPermissions = emptySet(),
+                device = device,
+                activityKind = ActivityKind.STRENGTH_TRAINING,
+                exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
+                stringProvider = SyncerTestFactory.stringProvider
+            )
         )
 
         val session = records.filterIsInstance<ExerciseSessionRecord>().single()
@@ -70,27 +64,25 @@ class RecordedWorkoutSyncerSegmentsTest {
         val end = Instant.ofEpochSecond(3000)
         val workout = BaseActivitySummary()
         workout.name = "Legs"
-        val records = mutableListOf<Record>()
-
-        RecordedWorkoutSyncer.processAggregateWorkout(
-            device,
-            workout,
-            listOf(
-                ActivityTrack.SetInfo(1100L, 60.0, 10, null, 1, null, 0, ExerciseCategory.CATEGORY_SQUAT, null)
-            ),
-            start,
-            end,
-            ZoneOffset.UTC,
-            ZoneOffset.UTC,
-            metadata,
-            1L,
-            0L,
-            emptySet(),
-            records,
-            "Testie",
-            ActivityKind.STRENGTH_TRAINING,
-            ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
-            context
+        val records = WorkoutRecordBuilder.buildAggregate(
+            WorkoutBuildContext(
+                workout = workout,
+                activityTrack = null,
+                activityPoints = emptyList(),
+                sets = listOf(ActivityTrack.SetInfo(1100L, 60.0, 10, null, 1, null, 0, ExerciseCategory.CATEGORY_SQUAT, null)),
+                startTime = start,
+                endTime = end,
+                startOffset = ZoneOffset.UTC,
+                endOffset = ZoneOffset.UTC,
+                metadata = metadata,
+                workoutId = 1L,
+                recordVersion = 0L,
+                grantedPermissions = emptySet(),
+                device = device,
+                activityKind = ActivityKind.STRENGTH_TRAINING,
+                exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
+                stringProvider = SyncerTestFactory.stringProvider
+            )
         )
 
         val session = records.filterIsInstance<ExerciseSessionRecord>().single()

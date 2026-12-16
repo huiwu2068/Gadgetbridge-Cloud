@@ -20,6 +20,7 @@ import nodomain.freeyourgadget.gadgetbridge.GBApplication
 import nodomain.freeyourgadget.gadgetbridge.database.DBHelper
 import nodomain.freeyourgadget.gadgetbridge.entities.BaseActivitySummary
 import nodomain.freeyourgadget.gadgetbridge.test.TestBase
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -27,13 +28,16 @@ import org.junit.Test
 import java.util.Date
 
 class HealthConnectWorkoutSyncTest : TestBase() {
+    private val failureRepository = DatabaseHealthConnectWorkoutFailureRepository()
 
     @Before
     override fun setUp() {
         super.setUp()
-        GBApplication.acquireDB().use { db ->
-            db.daoSession.healthConnectWorkoutSyncFailureDao.deleteAll()
-        }
+        daoSession.healthConnectSyncStateDao.deleteAll()
+        daoSession.healthConnectSleepSessionDao.deleteAll()
+        daoSession.healthConnectWorkoutSyncFailureDao.deleteAll()
+        dbHandler?.close()
+        dbHandler = null
     }
 
     private fun summary(id: Long?, deviceId: Long) =
@@ -45,37 +49,37 @@ class HealthConnectWorkoutSyncTest : TestBase() {
         }
 
     @Test
-    fun workoutWithoutFailureIsNotListed() {
-        assertEquals(emptySet<Long>(), HealthConnectWorkoutSync.failedIn(listOf(summary(10, 1))))
+    fun workoutWithoutFailureIsNotListed() = runBlocking {
+        assertEquals(emptySet<Long>(), failureRepository.failedIds(setOf(10)))
     }
 
     @Test
-    fun failureIsListedUntilCleared() {
+    fun failureIsListedUntilCleared() = runBlocking {
         val workout = summary(10, 1)
         val other = summary(11, 1)
-        HealthConnectWorkoutSync.recordFailure(workout, "boom")
+        failureRepository.recordFailure(10, 1, 1_000_000L, "boom")
 
-        assertEquals(setOf(10L), HealthConnectWorkoutSync.failedIn(listOf(workout, other)))
-        assertEquals("boom", HealthConnectWorkoutSync.failureOf(10)?.error)
+        assertEquals(setOf(10L), failureRepository.failedIds(setOf(10, 11)))
+        assertEquals("boom", failureRepository.failureOf(10)?.error)
 
-        HealthConnectWorkoutSync.clearFailure(10)
-        assertEquals(emptySet<Long>(), HealthConnectWorkoutSync.failedIn(listOf(workout, other)))
-        assertNull(HealthConnectWorkoutSync.failureOf(10))
+        failureRepository.clearFailure(10)
+        assertEquals(emptySet<Long>(), failureRepository.failedIds(setOf(10, 11)))
+        assertNull(failureRepository.failureOf(10))
     }
 
     @Test
-    fun onlyFailuresOfTheGivenSummariesAreListed() {
-        HealthConnectWorkoutSync.recordFailure(summary(10, 1), "boom")
-        assertEquals(emptySet<Long>(), HealthConnectWorkoutSync.failedIn(listOf(summary(11, 1))))
+    fun onlyFailuresOfTheGivenSummariesAreListed() = runBlocking {
+        failureRepository.recordFailure(10, 1, 1_000_000L, "boom")
+        assertEquals(emptySet<Long>(), failureRepository.failedIds(setOf(11)))
     }
 
     @Test
-    fun summariesWithoutIdAreIgnored() {
-        assertEquals(emptySet<Long>(), HealthConnectWorkoutSync.failedIn(listOf(summary(null, 1))))
+    fun summariesWithoutIdAreIgnored() = runBlocking {
+        assertEquals(emptySet<Long>(), failureRepository.failedIds(emptySet()))
     }
 
     @Test
-    fun resettingWorkoutsOfOneDeviceClearsItsFailuresOnly() {
+    fun resettingWorkoutsOfOneDeviceClearsItsFailuresOnly() = runBlocking {
         val device = GBApplication.acquireDB().use { db ->
             DBHelper.getDevice(createDummyGDevice("00:00:00:00:00:01"), db.daoSession).id!!
         }
@@ -84,15 +88,15 @@ class HealthConnectWorkoutSyncTest : TestBase() {
         }
         val failed = summary(10, device)
         val otherFailed = summary(11, other)
-        HealthConnectWorkoutSync.recordFailure(failed, "boom")
-        HealthConnectWorkoutSync.recordFailure(otherFailed, "boom")
+        failureRepository.recordFailure(10, device, 1_000_000L, "boom")
+        failureRepository.recordFailure(11, other, 1_000_000L, "boom")
 
-        HealthConnectUtils.resetSyncState(
+        DatabaseHealthConnectSyncStateRepository().resetSyncState(
             createDummyGDevice("00:00:00:00:00:01"),
-            HealthConnectPermissionManager.HealthConnectDataType.WORKOUTS
+            HealthConnectDataType.WORKOUTS
         )
 
-        assertEquals(setOf(11L), HealthConnectWorkoutSync.failedIn(listOf(failed, otherFailed)))
-        assertNull(HealthConnectWorkoutSync.failureOf(10))
+        assertEquals(setOf(11L), failureRepository.failedIds(setOf(10, 11)))
+        assertNull(failureRepository.failureOf(10))
     }
 }

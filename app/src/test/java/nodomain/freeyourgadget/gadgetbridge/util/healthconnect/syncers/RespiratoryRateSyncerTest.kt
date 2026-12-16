@@ -44,7 +44,7 @@ class RespiratoryRateSyncerTest {
         )
 
     private fun convert(sample: RespiratoryRateSample, meta: Metadata): RespiratoryRateRecord? =
-        RespiratoryRateSyncer.convertSample(sample, ZoneOffset.UTC, meta, "test-device")
+        RespiratoryRateSyncer.convertSample(sample, ZoneOffset.UTC, meta, "test-device", 1_700_000_000_000L)
 
     @Test
     fun convertSample_validRate_producesRecord() {

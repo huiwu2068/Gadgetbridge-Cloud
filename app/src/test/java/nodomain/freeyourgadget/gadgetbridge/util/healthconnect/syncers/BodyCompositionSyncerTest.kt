@@ -67,6 +67,26 @@ class BodyCompositionSyncerTest {
         return c!!
     }
 
+    private fun composition(
+        bodyFatPercent: Float,
+        bodyWaterPercent: Float,
+        boneMassKg: Float,
+        basalMetabolicRate: Int
+    ): BodyCompositionCalculator.BodyComposition {
+        val constructor = BodyCompositionCalculator.BodyComposition::class.java
+            .getDeclaredConstructor(
+                Float::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            )
+        constructor.isAccessible = true
+        return constructor.newInstance(
+            bodyFatPercent, bodyWaterPercent, 1f, boneMassKg, basalMetabolicRate
+        )
+    }
+
     @Test
     fun compute_implausibleImpedance_returnsNull() {
         assertNull(BodyCompositionCalculator.compute(ActivityUser.GENDER_MALE, 35, 180, weightKg, 100f))
@@ -163,5 +183,76 @@ class BodyCompositionSyncerTest {
         // The id is deterministic: rebuilding the same sample yields the identical ids.
         val rebuilt = BodyCompositionSyncer.buildRecords(timestamp, offset, metadata(), composition(), weightKg, allPermissions, version)
         assertEquals(records.map { it.metadata.clientRecordId }, rebuilt.map { it.metadata.clientRecordId })
+    }
+
+    @Test
+    fun buildRecords_acceptsHealthConnectUpperBoundaries() {
+        val records = BodyCompositionSyncer.buildRecords(
+            timestamp,
+            offset,
+            metadata(),
+            composition(bodyFatPercent = 20f, bodyWaterPercent = 100f, boneMassKg = 1000f, basalMetabolicRate = 10_000),
+            weightKg = 1000f,
+            grantedPermissions = allPermissions,
+            version = version
+        )
+
+        assertEquals(5, records.size)
+        assertEquals(1000.0, records.filterIsInstance<BodyWaterMassRecord>().single().mass.inKilograms, 0.0)
+        assertEquals(1000.0, records.filterIsInstance<BoneMassRecord>().single().mass.inKilograms, 0.0)
+        assertEquals(10_000.0, records.filterIsInstance<BasalMetabolicRateRecord>().single().basalMetabolicRate.inKilocaloriesPerDay, 0.0)
+    }
+
+    @Test
+    fun buildRecords_skipsDerivedValuesOutsideTheirRecordLimits() {
+        val outOfRangeRecords = BodyCompositionSyncer.buildRecords(
+            timestamp,
+            offset,
+            metadata(),
+            composition(bodyFatPercent = 20f, bodyWaterPercent = 100.1f, boneMassKg = 1000.1f, basalMetabolicRate = 10_001),
+            weightKg = 1000f,
+            grantedPermissions = allPermissions,
+            version = version
+        )
+        assertEquals(2, outOfRangeRecords.size)
+        assertTrue(outOfRangeRecords.any { it is BodyFatRecord })
+        assertTrue(outOfRangeRecords.any { it is LeanBodyMassRecord })
+        assertTrue(outOfRangeRecords.none { it is BodyWaterMassRecord || it is BoneMassRecord || it is BasalMetabolicRateRecord })
+
+        val oversizedLeanMassRecords = BodyCompositionSyncer.buildRecords(
+            timestamp,
+            offset,
+            metadata(),
+            composition(bodyFatPercent = 0f, bodyWaterPercent = 50f, boneMassKg = 3f, basalMetabolicRate = 1700),
+            weightKg = 1001f,
+            grantedPermissions = allPermissions,
+            version = version
+        )
+        assertTrue(oversizedLeanMassRecords.none { it is BodyFatRecord || it is LeanBodyMassRecord })
+        assertEquals(3, oversizedLeanMassRecords.size)
+
+        val oversizedBodyFatRecords = BodyCompositionSyncer.buildRecords(
+            timestamp,
+            offset,
+            metadata(),
+            composition(bodyFatPercent = 100.1f, bodyWaterPercent = 55f, boneMassKg = 3f, basalMetabolicRate = 1700),
+            weightKg = weightKg,
+            grantedPermissions = allPermissions,
+            version = version
+        )
+        assertTrue(oversizedBodyFatRecords.none { it is BodyFatRecord || it is LeanBodyMassRecord })
+        assertEquals(3, oversizedBodyFatRecords.size)
+
+        val nonFiniteBoneMassRecords = BodyCompositionSyncer.buildRecords(
+            timestamp,
+            offset,
+            metadata(),
+            composition(bodyFatPercent = 20f, bodyWaterPercent = 55f, boneMassKg = Float.NaN, basalMetabolicRate = 1700),
+            weightKg = weightKg,
+            grantedPermissions = allPermissions,
+            version = version
+        )
+        assertTrue(nonFiniteBoneMassRecords.none { it is BoneMassRecord })
+        assertEquals(4, nonFiniteBoneMassRecords.size)
     }
 }

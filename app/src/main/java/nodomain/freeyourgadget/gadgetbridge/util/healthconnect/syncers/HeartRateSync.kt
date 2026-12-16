@@ -1,4 +1,4 @@
-/*  Copyright (C) 2025 Gideon Zenz
+/*  Copyright (C) 2025-2026 Gideon Zenz, Thomas Kuehne
 
     This file is part of Gadgetbridge.
 
@@ -23,17 +23,33 @@ import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.metadata.Metadata
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
 import nodomain.freeyourgadget.gadgetbridge.model.ActivitySample
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectUtils
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HC_SYNC_TAG
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.RecordType
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.SyncRunContext
 import org.slf4j.LoggerFactory
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
-private val LOG = LoggerFactory.getLogger("HeartRateSyncer")
+private val LOG = LoggerFactory.getLogger(HeartRateSyncer::class.java)
+
+private const val MAX_SAMPLES_PER_HEART_RATE_RECORD = 1000
 
 internal object HeartRateSyncer : ActivitySampleSyncer {
-    override suspend fun sync(
+    override suspend fun sync(slice: SyncSliceContext, deviceSamples: List<ActivitySample>): SyncerStatistics =
+        syncWithRunContext(
+            slice.healthConnectClient,
+            slice.gbDevice,
+            slice.metadata,
+            slice.runContext.zoneId,
+            slice.sliceStartBoundary,
+            slice.sliceEndBoundary,
+            slice.grantedPermissions,
+            deviceSamples,
+            slice.runContext
+        )
+
+    private suspend fun syncWithRunContext(
         healthConnectClient: HealthConnectClient,
         gbDevice: GBDevice,
         metadata: Metadata,
@@ -41,7 +57,8 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
         sliceStartBoundary: Instant,
         sliceEndBoundary: Instant,
         grantedPermissions: Set<String>,
-        deviceSamples: List<ActivitySample>
+        deviceSamples: List<ActivitySample>,
+        runContext: SyncRunContext
     ): SyncerStatistics {
 
         val deviceName = gbDevice.aliasOrName // Use Gadgetbridge device name for logging
@@ -49,7 +66,10 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
         // 1. Permission Check
         if (HealthPermission.getWritePermission(HeartRateRecord::class) !in grantedPermissions) {
             LOG.info("Skipping Heart Rate sync for device '$deviceName'; HeartRateRecord permission not granted.")
-            return SyncerStatistics(recordType = "HeartRate")
+            return SyncerStatistics(
+                recordKind = RecordType.HEART_RATE,
+                skippedReason = "Missing write permission for HeartRateRecord"
+            )
         }
 
         // 2. Relevant Input Data Check. HC enforces 1..300 bpm; 255 is GB's documented
@@ -67,20 +87,21 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
             .sortedBy { it.timestamp }
         if (droppedOutOfRange > 0) {
             LOG.info(
-                "${HealthConnectUtils.HC_SYNC_TAG} Dropped {} out-of-range HeartRate sample(s) for device '{}' in slice {} to {} (HC requires 1..300 bpm, 255 excluded as bad-measurement sentinel).",
+                "$HC_SYNC_TAG Dropped {} out-of-range HeartRate sample(s) for device '{}' in slice {} to {} (HC requires 1..300 bpm, 255 excluded as bad-measurement sentinel).",
                 droppedOutOfRange, deviceName, sliceStartBoundary, sliceEndBoundary
             )
         }
 
         if (validHRSamples.isEmpty()) {
             LOG.info("No valid heart rate samples found for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
-            return SyncerStatistics(recordType = "HeartRate")
+            return SyncerStatistics(recordKind = RecordType.HEART_RATE)
         }
 
         LOG.info("Processing ${validHRSamples.size} valid heart rate samples for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
 
         val heartRateRecordList = mutableListOf<Record>()
         val currentHcSamples = mutableListOf<HeartRateRecord.Sample>()
+        val recordVersion = runContext.syncVersion
         var previousSampleTimestamp: Instant? = null
 
         for (gbSample in validHRSamples) {
@@ -91,15 +112,18 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
             }
 
             previousSampleTimestamp?.let { prevTs ->
-                val newDay = ZonedDateTime.ofInstant(prevTs, offset).toLocalDate() != ZonedDateTime.ofInstant(currentSampleTimestamp, offset).toLocalDate()
+                val newDay = ZonedDateTime.ofInstant(prevTs, offset).toLocalDate() != ZonedDateTime.ofInstant(
+                    currentSampleTimestamp,
+                    offset
+                ).toLocalDate()
                 val gapTooLong = currentSampleTimestamp.epochSecond - prevTs.epochSecond > 15 * 60 // 15 min gap
-                val samplesFull = currentHcSamples.size >= HealthConnectUtils.MAX_SAMPLES_PER_HEART_RATE_RECORD // Use a defined constant
+                val samplesFull = currentHcSamples.size >= MAX_SAMPLES_PER_HEART_RATE_RECORD
 
                 if (newDay || gapTooLong || samplesFull) {
                     if (currentHcSamples.isNotEmpty()) {
                         val recordStartTime = currentHcSamples.first().time
                         var recordEndTime = currentHcSamples.last().time
-                        
+
                         if (recordEndTime == recordStartTime) { // Ensure duration is positive for HC
                             recordEndTime = recordEndTime.plusSeconds(1)
                         }
@@ -112,9 +136,23 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
                                 recordEndTime,
                                 currentHcSamples.size
                             )
-                            heartRateRecordList.add(HeartRateRecord(recordStartTime, offset.rules.getOffset(recordStartTime), recordEndTime, offset.rules.getOffset(recordEndTime), ArrayList(currentHcSamples), metadata))
+                            heartRateRecordList.add(
+                                HeartRateRecord(
+                                    recordStartTime,
+                                    offset.rules.getOffset(recordStartTime),
+                                    recordEndTime,
+                                    offset.rules.getOffset(recordEndTime),
+                                    ArrayList(currentHcSamples),
+                                    clientRecordMetadata(
+                                        metadata,
+                                        RecordType.HEART_RATE,
+                                        recordStartTime.epochSecond,
+                                        recordVersion
+                                    )
+                                )
+                            )
                         } else {
-                             LOG.warn("Skipping HeartRateRecord for device '$deviceName' from $recordStartTime to $recordEndTime due to invalid duration even after adjustment.")
+                            LOG.warn("Skipping HeartRateRecord for device '$deviceName' from $recordStartTime to $recordEndTime due to invalid duration even after adjustment.")
                         }
                     }
                     currentHcSamples.clear()
@@ -139,7 +177,21 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
                     recordEndTime,
                     currentHcSamples.size
                 )
-                heartRateRecordList.add(HeartRateRecord(recordStartTime, offset.rules.getOffset(recordStartTime), recordEndTime, offset.rules.getOffset(recordEndTime), ArrayList(currentHcSamples), metadata))
+                heartRateRecordList.add(
+                    HeartRateRecord(
+                        recordStartTime,
+                        offset.rules.getOffset(recordStartTime),
+                        recordEndTime,
+                        offset.rules.getOffset(recordEndTime),
+                        ArrayList(currentHcSamples),
+                        clientRecordMetadata(
+                            metadata,
+                            RecordType.HEART_RATE,
+                            recordStartTime.epochSecond,
+                            recordVersion
+                        )
+                    )
+                )
             } else {
                 LOG.warn("Skipping final HeartRateRecord for device '$deviceName' from $recordStartTime to $recordEndTime due to invalid duration even after adjustment.")
             }
@@ -147,15 +199,17 @@ internal object HeartRateSyncer : ActivitySampleSyncer {
 
         if (heartRateRecordList.isEmpty()) {
             LOG.info("No valid HeartRateRecord(s) created for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary after processing ${validHRSamples.size} samples.")
-            return SyncerStatistics(recordType = "HeartRate")
+            return SyncerStatistics(recordKind = RecordType.HEART_RATE)
         }
 
         LOG.info("Attempting to insert ${heartRateRecordList.size} HeartRateRecord(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
-        for (chunk in heartRateRecordList.chunked(HealthConnectUtils.CHUNK_SIZE)) {
-            HealthConnectUtils.insertRecords(chunk, healthConnectClient)
-        }
+        runContext.recordWriter.insertRecords(heartRateRecordList, healthConnectClient)
 
         LOG.info("Successfully inserted ${heartRateRecordList.size} HeartRateRecord(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
-        return SyncerStatistics(recordsSynced = heartRateRecordList.size, recordType = "HeartRate", latestRecordTimestamp = previousSampleTimestamp)
+        return SyncerStatistics(
+            recordsSynced = heartRateRecordList.size,
+            recordKind = RecordType.HEART_RATE,
+            checkpoint = previousSampleTimestamp
+        )
     }
 }

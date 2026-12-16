@@ -1,15 +1,29 @@
+/*  Copyright (C) 2026 José Rebelo, Thomas Kuehne
+
+    This file is part of Gadgetbridge.
+
+    Gadgetbridge is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Affero General Public License as published
+    by the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Gadgetbridge is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Affero General Public License for more details.
+
+    You should have received a copy of the GNU Affero General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers
 
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HydrationRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Volume
-import nodomain.freeyourgadget.gadgetbridge.GBApplication
+import kotlinx.coroutines.CancellationException
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectUtils
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.SyncException
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.time.Instant
@@ -22,7 +36,7 @@ import java.time.ZoneId
 internal object HydrationSyncer : HealthConnectSyncer {
     private val LOG: Logger = LoggerFactory.getLogger(HydrationSyncer::class.java)
 
-    private const val RECORD_TYPE = "HydrationRecord"
+    private val recordType = RecordType.HYDRATION
     private const val MAX_VOLUME_ML = 100_000.0
 
     private data class DayTotal(
@@ -31,55 +45,62 @@ internal object HydrationSyncer : HealthConnectSyncer {
         val lastEntryTimestamp: Long
     )
 
-    override suspend fun sync(
+    override suspend fun sync(slice: SyncSliceContext, sampleReader: HealthConnectSampleReader): SyncerStatistics =
+        syncWithRunContext(
+            slice.healthConnectClient,
+            slice.gbDevice,
+            slice.metadata,
+            slice.runContext.zoneId,
+            slice.sliceStartBoundary,
+            slice.sliceEndBoundary,
+            slice.grantedPermissions,
+            slice.runContext,
+            sampleReader
+        )
+
+    private suspend fun syncWithRunContext(
         healthConnectClient: HealthConnectClient,
         gbDevice: GBDevice,
         metadata: Metadata,
         offset: ZoneId,
         sliceStartBoundary: Instant,
         sliceEndBoundary: Instant,
-        grantedPermissions: Set<String>
+        grantedPermissions: Set<String>,
+        runContext: SyncRunContext,
+        sampleReader: HealthConnectSampleReader
     ): SyncerStatistics {
         val deviceName = gbDevice.aliasOrName
 
-        if (HealthPermission.getWritePermission(HydrationRecord::class) !in grantedPermissions) {
-            LOG.info("Skipping $RECORD_TYPE sync for device '$deviceName'; $RECORD_TYPE permission not granted.")
-            return SyncerStatistics(recordType = RECORD_TYPE)
+        if (recordType.writePermissions.none { it in grantedPermissions }) {
+            LOG.info("Skipping ${recordType.displayName} sync for device '$deviceName'; ${recordType.displayName} permission not granted.")
+            return SyncerStatistics(recordKind = recordType)
         }
-
-        var latestEntryTimestamp: Long? = null
 
         // An entry in the slice changes the total of its day, so all the entries of that day are read.
-        val dayTotals: List<DayTotal> = try {
-            GBApplication.acquireDbReadOnly().use { dbInstance ->
-                val provider = gbDevice.deviceCoordinator.getHydrationSampleProvider(gbDevice, dbInstance.daoSession)
-                if (provider == null) {
-                    LOG.info("$RECORD_TYPE sample provider not available for device '$deviceName'.")
-                    return SyncerStatistics(recordType = RECORD_TYPE)
-                }
-                val sliceEntries = provider.getAllSamples(
-                    sliceStartBoundary.toEpochMilli(),
-                    sliceEndBoundary.toEpochMilli()
-                )
-                latestEntryTimestamp = sliceEntries.maxOfOrNull { it.timestamp }
-                sliceEntries.map { it.day }.distinct().sorted().mapNotNull { day ->
-                    val lastEntry = provider.getLastEntry(day) ?: return@mapNotNull null
-                    DayTotal(day, provider.getDayTotal(day), lastEntry.timestamp)
-                }
-            }
+        val sampleWindow = try {
+            sampleReader.hydrationDayTotals(
+                gbDevice,
+                sliceStartBoundary.toEpochMilli(),
+                sliceEndBoundary.toEpochMilli()
+            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw SyncException(
-                "Error fetching $RECORD_TYPE samples for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.",
-                e
+                kind = SyncFailureKind.DATA_UNAVAILABLE,
+                message = "Error fetching ${recordType.displayName} samples for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.",
+                cause = e
             )
         }
+        val latestEntryTimestamp = sampleWindow.latestEntryTimestamp
+        val dayTotals = sampleWindow.dayTotals.map { DayTotal(it.day, it.totalMl, it.lastEntryTimestamp) }
 
         if (dayTotals.isEmpty()) {
-            LOG.info("No $RECORD_TYPE samples found by provider for device '$deviceName' in slice $sliceStartBoundary to $sliceEndBoundary.")
-            return SyncerStatistics(recordType = RECORD_TYPE)
+            LOG.info("No ${recordType.displayName} samples found by provider for device '$deviceName' in slice $sliceStartBoundary to $sliceEndBoundary.")
+            return SyncerStatistics(recordKind = recordType)
         }
 
-        val recordVersion = System.currentTimeMillis()
+        val recordVersion = runContext.syncVersion
         val recordsToInsert = mutableListOf<Record>()
         val clientRecordIdsToDelete = mutableListOf<String>()
         var skippedCount = 0
@@ -88,7 +109,7 @@ internal object HydrationSyncer : HealthConnectSyncer {
             val date = LocalDate.of(dayTotal.day / 10000, dayTotal.day / 100 % 100, dayTotal.day % 100)
             val dayStart = date.atStartOfDay(offset).toInstant()
             val dayEnd = date.plusDays(1).atStartOfDay(offset).toInstant().minusMillis(1)
-            val recordMetadata = clientRecordMetadata(metadata, "hydration", dayTotal.day.toLong(), recordVersion)
+            val recordMetadata = clientRecordMetadata(metadata, recordType, dayTotal.day.toLong(), recordVersion)
 
             if (dayTotal.totalMl <= 0) {
                 val clientRecordId = recordMetadata.clientRecordId
@@ -122,32 +143,35 @@ internal object HydrationSyncer : HealthConnectSyncer {
         }
 
         if (clientRecordIdsToDelete.isNotEmpty()) {
-            LOG.info("Attempting to delete ${clientRecordIdsToDelete.size} $RECORD_TYPE(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
+            LOG.info("Attempting to delete ${clientRecordIdsToDelete.size} ${recordType.displayName}(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
             try {
                 healthConnectClient.deleteRecords(
                     HydrationRecord::class,
                     recordIdsList = emptyList(),
                     clientRecordIdsList = clientRecordIdsToDelete
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw SyncException(
-                    "Error deleting $RECORD_TYPE(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.",
-                    e
+                    kind = SyncFailureKind.WRITE_REJECTED,
+                    message = "Error deleting ${recordType.displayName}(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.",
+                    cause = e
                 )
             }
         }
 
         if (recordsToInsert.isNotEmpty()) {
-            LOG.info("Attempting to insert ${recordsToInsert.size} $RECORD_TYPE(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
-            HealthConnectUtils.insertRecords(recordsToInsert, healthConnectClient)
+            LOG.info("Attempting to insert ${recordsToInsert.size} ${recordType.displayName}(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
+            runContext.recordWriter.insertRecords(recordsToInsert, healthConnectClient)
         }
 
-        LOG.info("Synced ${recordsToInsert.size} and deleted ${clientRecordIdsToDelete.size} $RECORD_TYPE(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
+        LOG.info("Synced ${recordsToInsert.size} and deleted ${clientRecordIdsToDelete.size} ${recordType.displayName}(s) for device '$deviceName' for slice $sliceStartBoundary to $sliceEndBoundary.")
         return SyncerStatistics(
             recordsSynced = recordsToInsert.size + clientRecordIdsToDelete.size,
             recordsSkipped = skippedCount,
-            recordType = RECORD_TYPE,
-            latestRecordTimestamp = latestEntryTimestamp?.let { Instant.ofEpochMilli(it) }
+            recordKind = recordType,
+            checkpoint = latestEntryTimestamp?.let { Instant.ofEpochMilli(it) }
         )
     }
 }

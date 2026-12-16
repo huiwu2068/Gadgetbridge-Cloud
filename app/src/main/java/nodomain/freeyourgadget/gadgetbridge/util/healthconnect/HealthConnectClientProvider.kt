@@ -18,7 +18,6 @@ package nodomain.freeyourgadget.gadgetbridge.util.healthconnect
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
-import org.slf4j.LoggerFactory
 
 object HealthConnectClientProvider {
     @JvmStatic
@@ -28,9 +27,11 @@ object HealthConnectClientProvider {
             HealthConnectClient.SDK_UNAVAILABLE -> {
                 null
             }
+
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
                 null
             }
+
             else -> HealthConnectClient.getOrCreate(context)
         }
     }

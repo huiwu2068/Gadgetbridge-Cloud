@@ -1,4 +1,4 @@
-/*  Copyright (C) 2025 Gideon Zenz
+/*  Copyright (C) 2025-2026 Gideon Zenz, Thomas Kuehne
 
     This file is part of Gadgetbridge.
 
@@ -16,7 +16,6 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers
 
-import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
@@ -25,15 +24,17 @@ import androidx.health.connect.client.records.metadata.Metadata
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
 import nodomain.freeyourgadget.gadgetbridge.model.ActivityKind
 import nodomain.freeyourgadget.gadgetbridge.model.SleepSession
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectUtils
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectStringProvider
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.RecordType
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.SyncRunContext
 import org.slf4j.LoggerFactory
 import java.time.Instant
 import java.time.ZoneId
 
-private val LOG = LoggerFactory.getLogger("SleepSyncer")
+private val LOG = LoggerFactory.getLogger(SleepSyncer::class.java)
 
 internal fun sleepSessionClientRecordId(device: Device, start: Instant): String =
-    "gb-sleep-${device.manufacturer ?: "unknown"}-${device.model ?: "unknown"}-${start.epochSecond}"
+    "gb-${RecordType.SLEEP.idPrefix}-${device.manufacturer ?: "unknown"}-${device.model ?: "unknown"}-${start.epochSecond}"
 
 // Persisted per-night identity. The SleepSessionProvider can re-segment a night's start earlier across syncs, so
 // we freeze a clientRecordId on first sight and reuse it for any later time-overlapping detection;
@@ -125,6 +126,23 @@ internal object SleepSyncer {
         return rows.filter { it.endTime.isAfter(pruneBefore) }
     }
 
+    internal suspend fun sync(
+        slice: SyncSliceContext,
+        sleepSessions: List<SleepSession>,
+        existingRows: List<SleepSessionRow>,
+        stringProvider: HealthConnectStringProvider
+    ): SleepSyncResult = sync(
+        healthConnectClient = slice.healthConnectClient,
+        gbDevice = slice.gbDevice,
+        metadata = slice.metadata,
+        offset = slice.runContext.zoneId,
+        grantedPermissions = slice.grantedPermissions,
+        sleepSessions = sleepSessions,
+        existingRows = existingRows,
+        runContext = slice.runContext,
+        stringProvider = stringProvider
+    )
+
     suspend fun sync(
         healthConnectClient: HealthConnectClient,
         gbDevice: GBDevice,
@@ -132,26 +150,27 @@ internal object SleepSyncer {
         offset: ZoneId,
         grantedPermissions: Set<String>,
         sleepSessions: List<SleepSession>,
-        context: Context,
-        existingRows: List<SleepSessionRow>
+        existingRows: List<SleepSessionRow>,
+        runContext: SyncRunContext,
+        stringProvider: HealthConnectStringProvider
     ): SleepSyncResult {
 
         val deviceName = gbDevice.aliasOrName
 
         if (HealthPermission.getWritePermission(SleepSessionRecord::class) !in grantedPermissions) {
             LOG.info("Skipping Sleep sync for device '$deviceName'; SleepSessionRecord permission not granted.")
-            return SleepSyncResult(SyncerStatistics(recordType = "Sleep"), existingRows)
+            return SleepSyncResult(SyncerStatistics(recordKind = RecordType.SLEEP), existingRows)
         }
 
         val device = metadata.device
         if (device == null) {
             LOG.warn("Skipping Sleep sync for device '$deviceName'; no Health Connect device metadata.")
-            return SleepSyncResult(SyncerStatistics(recordType = "Sleep"), existingRows)
+            return SleepSyncResult(SyncerStatistics(recordKind = RecordType.SLEEP), existingRows)
         }
 
         if (sleepSessions.isEmpty()) {
             LOG.info("No sleep sessions found for device '$deviceName'.")
-            return SleepSyncResult(SyncerStatistics(recordType = "Sleep"), existingRows)
+            return SleepSyncResult(SyncerStatistics(recordKind = RecordType.SLEEP), existingRows)
         }
 
         // No slice-ownership filter: the frozen clientRecordId dedups, so look-back re-discovery
@@ -164,7 +183,10 @@ internal object SleepSyncer {
 
         if (candidates.isEmpty()) {
             LOG.info("No valid sleep sessions to sync for device '$deviceName'.")
-            return SleepSyncResult(SyncerStatistics(recordType = "Sleep", recordsSkipped = skippedCount), existingRows)
+            return SleepSyncResult(
+                SyncerStatistics(recordKind = RecordType.SLEEP, recordsSkipped = skippedCount),
+                existingRows
+            )
         }
 
         val mintId: (Instant) -> String = { start -> sleepSessionClientRecordId(device, start) }
@@ -177,7 +199,7 @@ internal object SleepSyncer {
 
         // Version = wall clock so a later run outranks its own earlier write (HC keeps the highest),
         // letting a grown session overwrite the partial it replaces.
-        val version = Instant.now().epochSecond
+        val version = runContext.syncVersion
 
         val records = plan.planned.map { p ->
             val candidate = candidates[p.detectedIndex]
@@ -187,8 +209,14 @@ internal object SleepSyncer {
                 startZoneOffset = offset.rules.getOffset(p.start),
                 endTime = p.end,
                 endZoneOffset = offset.rules.getOffset(p.end),
-                title = context.getString(nodomain.freeyourgadget.gadgetbridge.R.string.health_connect_sleep_session_title, deviceName),
-                notes = context.getString(nodomain.freeyourgadget.gadgetbridge.R.string.health_connect_sleep_session_notes, deviceName),
+                title = stringProvider.getString(
+                    nodomain.freeyourgadget.gadgetbridge.R.string.health_connect_sleep_session_title,
+                    deviceName
+                ),
+                notes = stringProvider.getString(
+                    nodomain.freeyourgadget.gadgetbridge.R.string.health_connect_sleep_session_notes,
+                    deviceName
+                ),
                 stages = candidate.stages,
                 metadata = Metadata.autoRecorded(
                     clientRecordId = p.clientRecordId,
@@ -199,7 +227,7 @@ internal object SleepSyncer {
         }
 
         LOG.info("Attempting to insert ${records.size} SleepSessionRecord(s) for device '$deviceName'.")
-        HealthConnectUtils.insertRecords(records, healthConnectClient)
+        runContext.recordWriter.insertRecords(records, healthConnectClient)
         LOG.info("Successfully inserted SleepSessionRecord(s) for device '$deviceName'.")
 
         // Plain forward cursor: latest end synced this slice, null to hold when nothing synced.
@@ -210,8 +238,8 @@ internal object SleepSyncer {
         val stats = SyncerStatistics(
             recordsSynced = records.size,
             recordsSkipped = skippedCount,
-            recordType = "Sleep",
-            latestRecordTimestamp = cursor
+            recordKind = RecordType.SLEEP,
+            checkpoint = cursor
         )
         return SleepSyncResult(stats, plan.rows)
     }
@@ -246,7 +274,11 @@ internal object SleepSyncer {
         }
 
         if (stages.isEmpty()) {
-            LOG.warn("No valid sleep stages for session ({} to {}) for device '$deviceName'. Skipping this session.", sessionBoundaryStart, sessionBoundaryEndInclusive)
+            LOG.warn(
+                "No valid sleep stages for session ({} to {}) for device '$deviceName'. Skipping this session.",
+                sessionBoundaryStart,
+                sessionBoundaryEndInclusive
+            )
             return null
         }
 

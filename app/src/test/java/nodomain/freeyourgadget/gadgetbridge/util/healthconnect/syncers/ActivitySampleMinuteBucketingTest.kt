@@ -5,6 +5,8 @@ import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.units.Energy
+import androidx.health.connect.client.units.Length
 import nodomain.freeyourgadget.gadgetbridge.model.ActivityKind
 import nodomain.freeyourgadget.gadgetbridge.model.ActivitySample
 import org.junit.Assert.assertEquals
@@ -152,7 +154,7 @@ class ActivitySampleMinuteBucketingTest {
         )
         val records = built.records
         assertEquals(1, records.size)
-        assertEquals(androidx.health.connect.client.units.Length.meters(1.5), (records.first() as DistanceRecord).distance)
+        assertEquals(Length.meters(1.5), (records.first() as DistanceRecord).distance)
     }
 
     @Test
@@ -168,7 +170,27 @@ class ActivitySampleMinuteBucketingTest {
         )
         val records = built.records
         assertEquals(1, records.size)
-        assertEquals(androidx.health.connect.client.units.Energy.calories(30.0), (records.first() as ActiveCaloriesBurnedRecord).energy)
+        assertEquals(Energy.calories(30.0), (records.first() as ActiveCaloriesBurnedRecord).energy)
+    }
+
+    // check that sparse samples' totals (#7391) are correct
+    @Test
+    fun buildRecords_samplesMoreThanMinuteApartPreserveTotalsForAllActivityMetrics() {
+        val samples = listOf(
+            sample(minute + 13, steps = 10, distanceCm = 100, calories = 100),
+            sample(minute + 10 * 60 + 20, steps = 20, distanceCm = 250, calories = 200),
+            sample(minute + 20 * 60 + 30, steps = 30, distanceCm = 300, calories = 300)
+        )
+        val sliceStart = Instant.ofEpochSecond(minute - 3600)
+        val sliceEnd = Instant.ofEpochSecond(minute + 3600)
+
+        val steps = StepsSyncer.buildRecords(samples, offset, metadata, device, version, sliceStart, sliceEnd).records
+        val calories = ActiveCaloriesSyncer.buildRecords(samples, offset, metadata, device, version, sliceStart, sliceEnd).records
+        val distances = DistanceSyncer.buildRecords(samples, offset, metadata, device, version, sliceStart, sliceEnd).records
+
+        assertEquals(60L, steps.sumOf { it.count })
+        assertEquals(600.0, calories.sumOf { it.energy.inCalories }, 0.001)
+        assertEquals(6.5, distances.sumOf { it.distance.inMeters }, 0.001)
     }
 
     @Test

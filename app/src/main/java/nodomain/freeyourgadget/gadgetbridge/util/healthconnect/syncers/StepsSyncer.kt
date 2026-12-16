@@ -1,4 +1,4 @@
-/*  Copyright (C) 2025 Gideon Zenz
+/*  Copyright (C) 2025-2026 Gideon Zenz, Thomas Kuehne
 
     This file is part of Gadgetbridge.
 
@@ -19,6 +19,7 @@ package nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import nodomain.freeyourgadget.gadgetbridge.model.ActivitySample
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.RecordType
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.time.Instant
@@ -44,7 +45,7 @@ internal object StepsSyncer : AbstractActivitySampleSyncer<StepsRecord>() {
             return null
         }
         if (stepsInMinute > 1_000_000L) {
-            logger.skipOutOfRange(deviceName, "Steps", stepsInMinute, "1..1000000 per record")
+            logger.skipOutOfRange(deviceName, RecordType.STEPS.displayName, stepsInMinute, "1..1000000 per record")
             return null
         }
 
@@ -56,7 +57,7 @@ internal object StepsSyncer : AbstractActivitySampleSyncer<StepsRecord>() {
             endTs,
             offset,
             stepsInMinute.toLong(),
-            clientRecordMetadata(metadata, "steps", endTs.epochSecond, version)
+            clientRecordMetadata(metadata, RecordType.STEPS, endTs.epochSecond, version)
         )
     }
 }

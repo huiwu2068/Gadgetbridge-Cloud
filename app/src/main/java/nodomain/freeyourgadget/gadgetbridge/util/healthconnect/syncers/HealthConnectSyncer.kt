@@ -1,4 +1,4 @@
-/*  Copyright (C) 2025 Gideon Zenz
+/*  Copyright (C) 2025-2026 Gideon Zenz, Thomas Kuehne
 
     This file is part of Gadgetbridge.
 
@@ -16,41 +16,65 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers
 
-import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
 import nodomain.freeyourgadget.gadgetbridge.model.ActivitySample
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectSampleReader
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.RecordType
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.ReportCategory
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.SyncRunContext
 import java.time.Instant
-import java.time.ZoneId
 
 // Deterministic clientRecordId so re-emitting an overlapping window upserts instead of duplicating.
 // version is the clientRecordVersion; HC keeps the highest on conflict (newVersion >= existing
 // overwrites). Callers pass the sync run's wall-clock so a later run always outranks the value it
-// previously wrote for a minute. It must never be the metric value: a downward correction would
-// then carry a lower version and be silently ignored, freezing the minute at its stale maximum.
+// previously wrote. It must never be the metric value: a downward correction would then carry a
+// lower version and be silently ignored, freezing the record at its stale maximum.
 internal fun clientRecordMetadata(
     base: Metadata,
-    type: String,
+    kind: RecordType,
     idKey: Long,
     version: Long
 ): Metadata {
     val device = base.device ?: return base
-    val id = clientRecordId(device, type, idKey)
-    return when (base.recordingMethod) {
-        Metadata.RECORDING_METHOD_ACTIVELY_RECORDED -> Metadata.activelyRecorded(device, id, version)
-        Metadata.RECORDING_METHOD_MANUAL_ENTRY -> Metadata.manualEntry(id, version, device)
-        else -> Metadata.autoRecorded(device, id, version)
-    }
+    val id = clientRecordId(device, kind, idKey)
+    return metadataWithClientRecord(device, id, version, base.recordingMethod)
 }
 
-internal fun clientRecordId(device: Device, type: String, idKey: Long): String =
-    "gb-$type-${device.manufacturer ?: "unknown"}-${device.model ?: "unknown"}-$idKey"
+internal fun genericMetricClientRecordMetadata(
+    base: Metadata,
+    kind: RecordType,
+    idKey: Long,
+    syncVersion: Long
+): Metadata = clientRecordMetadata(base, kind, idKey, genericMetricRecordVersion(syncVersion))
+
+internal fun genericMetricRecordVersion(syncVersion: Long): Long =
+    syncVersion.coerceAtMost(Long.MAX_VALUE - 1L) + 1L
+
+internal fun clientRecordId(device: Device, kind: RecordType, idKey: Long): String =
+    "gb-${kind.idPrefix}-${device.manufacturer ?: "unknown"}-${device.model ?: "unknown"}-$idKey"
+
+internal fun metadataWithClientRecord(
+    device: Device,
+    id: String,
+    version: Long,
+    recordingMethod: Int
+): Metadata = when (recordingMethod) {
+    Metadata.RECORDING_METHOD_ACTIVELY_RECORDED -> Metadata.activelyRecorded(device, id, version)
+    Metadata.RECORDING_METHOD_MANUAL_ENTRY -> Metadata.manualEntry(id, version, device)
+    Metadata.RECORDING_METHOD_UNKNOWN -> Metadata.unknownRecordingMethod(id, version, device)
+    else -> Metadata.autoRecorded(device, id, version)
+}
 
 /** clientRecordId of the per-minute DistanceRecord [DistanceSyncer] writes for the minute ending at [endEpochSecond]. */
 internal fun distanceClientRecordId(device: Device, endEpochSecond: Long): String =
-    clientRecordId(device, DistanceSyncer.RECORD_TYPE, endEpochSecond)
+    clientRecordId(device, RecordType.DISTANCE, endEpochSecond)
+
+/** clientRecordId of the workout DistanceRecord ending at an activity point timestamp in epoch milliseconds. */
+internal fun distanceActivityPointClientRecordId(device: Device, timestampEpochMilli: Long): String =
+    clientRecordId(device, RecordType.DISTANCE, timestampEpochMilli)
 
 internal fun isWithinSliceWriteRange(
     timestamp: Instant,
@@ -61,11 +85,25 @@ internal fun isWithinSliceWriteRange(
 /**
  * Statistics returned by a syncer after processing a slice.
  */
-data class SyncerStatistics(
+internal data class SyncerStatistics(
     val recordsSynced: Int = 0,
     val recordsSkipped: Int = 0,
-    val recordType: String = "",
-    val latestRecordTimestamp: Instant? = null
+    val recordKind: RecordType? = null,
+    val reportCategory: ReportCategory? = null,
+    val checkpoint: Instant? = null,
+    val failures: List<Throwable> = emptyList(),
+    val skippedReason: String? = null
+)
+
+/** Common, immutable inputs for processing one Health Connect sync slice. */
+internal data class SyncSliceContext(
+    val healthConnectClient: HealthConnectClient,
+    val gbDevice: GBDevice,
+    val metadata: Metadata,
+    val sliceStartBoundary: Instant,
+    val sliceEndBoundary: Instant,
+    val grantedPermissions: Set<String>,
+    val runContext: SyncRunContext
 )
 
 /**
@@ -73,18 +111,7 @@ data class SyncerStatistics(
  * This interface defines the common parameters that all syncers need.
  */
 internal sealed interface HealthConnectSyncer {
-    /**
-     * Common parameters for all syncers.
-     */
-    suspend fun sync(
-        healthConnectClient: HealthConnectClient,
-        gbDevice: GBDevice,
-        metadata: Metadata,
-        offset: ZoneId,
-        sliceStartBoundary: Instant,
-        sliceEndBoundary: Instant,
-        grantedPermissions: Set<String>
-    ): SyncerStatistics
+    suspend fun sync(slice: SyncSliceContext, sampleReader: HealthConnectSampleReader): SyncerStatistics
 }
 
 /**
@@ -92,32 +119,5 @@ internal sealed interface HealthConnectSyncer {
  * Used by syncers that process activity-based data like steps and heart rate.
  */
 internal interface ActivitySampleSyncer {
-    suspend fun sync(
-        healthConnectClient: HealthConnectClient,
-        gbDevice: GBDevice,
-        metadata: Metadata,
-        offset: ZoneId,
-        sliceStartBoundary: Instant,
-        sliceEndBoundary: Instant,
-        grantedPermissions: Set<String>,
-        deviceSamples: List<ActivitySample>
-    ): SyncerStatistics
-}
-
-/**
- * Interface for syncers that require both ActivitySample data and Android Context.
- * Used by syncers that need localized strings or other context-dependent resources.
- */
-internal interface ContextualActivitySampleSyncer {
-    suspend fun sync(
-        healthConnectClient: HealthConnectClient,
-        gbDevice: GBDevice,
-        metadata: Metadata,
-        offset: ZoneId,
-        sliceStartBoundary: Instant,
-        sliceEndBoundary: Instant,
-        grantedPermissions: Set<String>,
-        deviceSamples: List<ActivitySample>,
-        context: Context
-    ): SyncerStatistics
+    suspend fun sync(slice: SyncSliceContext, deviceSamples: List<ActivitySample>): SyncerStatistics
 }

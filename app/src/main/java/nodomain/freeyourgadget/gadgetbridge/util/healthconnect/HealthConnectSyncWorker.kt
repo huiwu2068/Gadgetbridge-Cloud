@@ -21,17 +21,14 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.health.connect.client.HealthConnectClient
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import nodomain.freeyourgadget.gadgetbridge.GBApplication
+import kotlinx.coroutines.CancellationException
 import nodomain.freeyourgadget.gadgetbridge.R
 import nodomain.freeyourgadget.gadgetbridge.util.GB
-import nodomain.freeyourgadget.gadgetbridge.util.GBPrefs
 import org.slf4j.LoggerFactory
-import java.util.function.BiConsumer
 
 class HealthConnectSyncWorker(context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
@@ -47,6 +44,8 @@ class HealthConnectSyncWorker(context: Context, workerParams: WorkerParameters) 
 
         return try {
             performSync()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             LOG.error("Health Connect sync worker failed", e)
             Result.failure()
@@ -54,9 +53,9 @@ class HealthConnectSyncWorker(context: Context, workerParams: WorkerParameters) 
     }
 
     private suspend fun performSync(): Result {
-        val prefs = GBApplication.getPrefs()
+        val runtime = androidHealthConnectRuntime(applicationContext)
 
-        if (!prefs.getBoolean(GBPrefs.HEALTH_CONNECT_ENABLED, false)) {
+        if (!runtime.settings.isHealthConnectEnabled()) {
             LOG.info("Health Connect is disabled, aborting sync.")
             return Result.failure()
         }
@@ -66,22 +65,31 @@ class HealthConnectSyncWorker(context: Context, workerParams: WorkerParameters) 
             Data.Builder().putString("progress", applicationContext.getString(R.string.health_connect_syncing)).build()
         )
 
-        val healthConnectClient = HealthConnectClientProvider.healthConnectInit(applicationContext)
-        if (healthConnectClient == null) {
-            LOG.error("SyncWorker: HealthConnectClient is null, cannot perform HC sync")
-            return Result.success()
-        }
-
-        try {
-            performHealthConnectSync(healthConnectClient)
+        val outcome = try {
+            performHealthConnectSync(runtime)
         } finally {
             HealthConnectWorkoutSync.notifyStateChanged(applicationContext)
         }
-        LOG.info("Health Connect sync worker finished successfully.")
-        return Result.success()
+
+        return when (outcome) {
+            is HealthConnectSyncOutcome.Success -> {
+                LOG.info("Health Connect sync worker finished successfully.")
+                Result.success()
+            }
+
+            is HealthConnectSyncOutcome.Retry -> {
+                LOG.warn("Health Connect sync worker finished with retryable outcome: {}", outcome.message)
+                Result.retry()
+            }
+
+            is HealthConnectSyncOutcome.PermanentFailure -> {
+                LOG.error("Health Connect sync worker failed permanently: {}", outcome.message, outcome.cause)
+                Result.failure()
+            }
+        }
     }
 
-    private suspend fun performHealthConnectSync(healthConnectClient: HealthConnectClient) {
+    private suspend fun performHealthConnectSync(runtime: AndroidHealthConnectRuntime): HealthConnectSyncOutcome {
         LOG.info("SyncWorker: Starting HC data sync")
 
         // Extract device address from input data, if provided
@@ -92,26 +100,16 @@ class HealthConnectSyncWorker(context: Context, workerParams: WorkerParameters) 
             LOG.info("SyncWorker: Syncing all selected devices")
         }
 
-        val summaryCallback = BiConsumer<String, Boolean> { summary, inProgress ->
-            if (!inProgress) {
-                val saved = GBApplication.getPrefs().preferences.edit()
-                    .putString(GBPrefs.HEALTH_CONNECT_SYNC_STATUS, summary)
-                    .commit()
-                if (!saved) {
-                    LOG.warn("Failed to save final sync status to SharedPreferences")
-                }
-            }
+        val summaryCallback: (String, Boolean) -> Unit = { summary, _ ->
             setProgressAsync(Data.Builder().putString("progress", summary).build())
         }
 
-        HealthConnectUtils().healthConnectDataSync(
-            applicationContext,
-            healthConnectClient,
-            summaryCallback,
-            this,
-            deviceAddress  // Pass the device address (null if not provided)
+        val outcome = runtime.runner.sync(
+            summaryCallback = summaryCallback,
+            deviceAddress = deviceAddress
         )
-        LOG.info("SyncWorker: HC data sync completed")
+        LOG.info("SyncWorker: HC data sync completed with outcome: {}", outcome)
+        return outcome
     }
 
     private fun createForegroundInfo(): ForegroundInfo {
