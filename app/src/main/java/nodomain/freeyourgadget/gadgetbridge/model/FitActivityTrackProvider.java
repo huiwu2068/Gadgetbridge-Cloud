@@ -120,7 +120,14 @@ public class FitActivityTrackProvider implements ActivityTrackProvider {
                         && record.getComputedTimestamp() >= laps.get(lapIdx + 1).getStartTime()) {
                     lapIdx++;
                 }
-                activityTrack.startNewSegment(segmentInfoFromLap(laps.get(lapIdx)));
+                final ActivityTrack.SegmentInfo segmentInfo = segmentInfoFromLap(laps.get(lapIdx));
+                final List<ActivityPoint> currentSegment = activityTrack.getSegments()
+                        .get(activityTrack.getSegments().size() - 1);
+                if (currentSegment.isEmpty()) {
+                    activityTrack.setCurrentSegmentInfo(segmentInfo);
+                } else {
+                    activityTrack.startNewSegment(segmentInfo);
+                }
                 nextLapStart = (lapIdx + 1 < laps.size())
                         ? laps.get(lapIdx + 1).getStartTime() : Long.MAX_VALUE;
             }

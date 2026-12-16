@@ -1,3 +1,19 @@
+/*  Copyright (C) 2024-2026 Ganblejs, José Rebelo, Thomas Kuehne, DanyPM
+
+    This file is part of Gadgetbridge.
+
+    Gadgetbridge is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Affero General Public License as published
+    by the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Gadgetbridge is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Affero General Public License for more details.
+
+    You should have received a copy of the GNU Affero General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package nodomain.freeyourgadget.gadgetbridge.service.devices.banglejs;
 
 import static java.lang.Integer.parseInt;
@@ -46,6 +62,8 @@ import nodomain.freeyourgadget.gadgetbridge.util.GB;
 class BangleJSActivityTrack {
 
     private static final Logger LOG = LoggerFactory.getLogger(BangleJSActivityTrack.class);
+    private static final double RUNNING_SPEED_THRESHOLD_METERS_PER_SECOND = 3.0 / 3.6;
+    private static final double GENERIC_ACTIVITY_SPEED_THRESHOLD_METERS_PER_SECOND = 10.0 / 3.6;
 
     static JSONObject compileTracksListRequest(GBDevice device, Context context) {
         stopAndRestartTimeout(device, context);
@@ -171,17 +189,8 @@ class BangleJSActivityTrack {
             summary.setEndTime(endTime);
             ActivitySummaryData summaryData = BangleJSWorkoutParser.dataFromPoints(banglePoints);
             summary.setSummaryData(summaryData.toString());
-            ActivityKind activityKind;
             final double speedAvg = summaryData.getNumber(SPEED_AVG, -1).doubleValue();
-            if (speedAvg >= 10) {
-                activityKind = ActivityKind.ACTIVITY;
-            } else if (speedAvg >= 3) {
-                activityKind = ActivityKind.RUNNING;
-            } else if (speedAvg >= 0) {
-                activityKind = ActivityKind.WALKING;
-            } else {
-                activityKind = ActivityKind.ACTIVITY;
-            }
+            final ActivityKind activityKind = inferActivityKind(speedAvg);
             summary.setActivityKind(activityKind.getCode()); // TODO: Make this depend on info from watch (currently this info isn't supplied in Bangle.js recorder logs).
             summary.setRawDetailsPath(String.valueOf(inputFile));
 
@@ -230,6 +239,17 @@ class BangleJSActivityTrack {
         }
 
         stopAndRestartTimeout(device,context);
+    }
+
+    static ActivityKind inferActivityKind(final double speedAvgMetersPerSecond) {
+        if (speedAvgMetersPerSecond >= GENERIC_ACTIVITY_SPEED_THRESHOLD_METERS_PER_SECOND) {
+            return ActivityKind.ACTIVITY;
+        } else if (speedAvgMetersPerSecond >= RUNNING_SPEED_THRESHOLD_METERS_PER_SECOND) {
+            return ActivityKind.RUNNING;
+        } else if (speedAvgMetersPerSecond >= 0) {
+            return ActivityKind.WALKING;
+        }
+        return ActivityKind.ACTIVITY;
     }
 
     private static void resetPacketCount() {

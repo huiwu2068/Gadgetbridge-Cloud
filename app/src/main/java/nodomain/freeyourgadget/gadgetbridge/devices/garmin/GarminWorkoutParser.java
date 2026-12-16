@@ -268,6 +268,8 @@ public class GarminWorkoutParser implements ActivitySummaryParser {
                     ebikeBatteryEnd = ebikeBattery;
                 }
             }
+            // FitImporter also needs FitRecord
+            return false;
         } else if (record instanceof FitSession fitSession) {
             LOG.debug("Session: {}", fitSession);
             allSessions.add(fitSession);
@@ -318,6 +320,8 @@ public class GarminWorkoutParser implements ActivitySummaryParser {
             } else {
                 userMetrics = metrics;
             }
+            // FitImporter also needs FitUserMetrics
+            return false;
         } else if (record instanceof FitDiveSummary newDiveSummary) {
             LOG.trace("Dive summary: {}", newDiveSummary);
             Integer referenceMesg = newDiveSummary.getReferenceMesg();
@@ -580,7 +584,7 @@ public class GarminWorkoutParser implements ActivitySummaryParser {
             } else if (ActivityKind.isDiving(activityKind)) {
                 // Hide speed for diving activities
             } else {
-                summaryData.add(SPEED_AVG, speedAvg.doubleValue() * 3600 / 1000, UNIT_KMPH);
+                summaryData.add(SPEED_AVG, speedAvg.doubleValue() , UNIT_METERS_PER_SECOND);
             }
         }
 

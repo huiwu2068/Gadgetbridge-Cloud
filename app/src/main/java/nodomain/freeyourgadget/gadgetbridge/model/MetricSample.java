@@ -17,10 +17,12 @@
 package nodomain.freeyourgadget.gadgetbridge.model;
 
 import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_KCAL_PER_DAY;
+import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_KG;
 import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_METERS;
 import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_ML_KG_MIN;
 import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_MINUTES;
 import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_NONE;
+import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_PERCENTAGE;
 import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_SECONDS_SPORT;
 import static nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryEntries.UNIT_WATT;
 
@@ -67,11 +69,11 @@ public interface MetricSample extends TimeSample {
         setMetricExtra(extra);
     }
 
-    @IntRange(from = 0, to = 27)
+    @IntRange(from = 0, to = 33)
     int getMetricType();
 
     /// use {@link #setMetric(Metric)} or {@link #setMetric(Metric, double, Long)} instead
-    void setMetricType(@IntRange(from = 1, to = 27) int type);
+    void setMetricType(@IntRange(from = 1, to = 33) int type);
 
     double getMetricScore();
 
@@ -155,6 +157,18 @@ public interface MetricSample extends TimeSample {
         GARMIN_DIVE_READINESS(26, UNIT_NONE, R.string.metric_garmin_dive_readiness),
         /// @see FitLoadHistory#getTrainingStatus()
         GARMIN_TRAINING_STATUS(27, UNIT_NONE, R.string.metric_garmin_training_status),
+        /// user height in meters
+        GENERIC_USER_HEIGHT(28, UNIT_METERS, R.string.metric_user_height),
+        /// body hydration in percent
+        GENERIC_BODY_HYDRATION(29, UNIT_PERCENTAGE, R.string.pref_header_hydration),
+        /// body water in kilogram
+        GENERIC_BODY_WATER_MASS(30, UNIT_KG, R.string.body_composition_body_water),
+        /// bone mass in kilogram
+        GENERIC_BONE_MASS(31, UNIT_KG, R.string.body_composition_bone_mass),
+        // body fat in percent
+        GENERIC_BODY_FAT(32, UNIT_PERCENTAGE, R.string.body_composition_body_fat),
+        // body fat in percent
+        GENERIC_LEAN_BODY_MASS(33, UNIT_KG, R.string.body_composition_lean_mass),
         ;
 
         public final int dbId;
