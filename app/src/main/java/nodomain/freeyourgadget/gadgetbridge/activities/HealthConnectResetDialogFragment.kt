@@ -20,8 +20,12 @@ import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
 import androidx.fragment.app.DialogFragment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import nodomain.freeyourgadget.gadgetbridge.R
+import nodomain.freeyourgadget.gadgetbridge.GBApplication
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectPermissionManager
 import org.slf4j.LoggerFactory
 
@@ -38,8 +42,16 @@ class HealthConnectResetDialogFragment : DialogFragment() {
             .setMessage(R.string.health_connect_prompt_full_dao_reset)
             .setPositiveButton(R.string.health_connect_reset_sync_history) { _, _ ->
                 LOG.info("User chose to reset Health Connect sync states.")
-                HealthConnectPermissionManager.clearAllSyncStates(requireContext().applicationContext)
-                // The flag is now cleared by clearAllSyncStates via setHealthConnectPermissionResetNeeded
+                val context = requireContext().applicationContext
+                GBApplication.app().applicationScope.launch(Dispatchers.IO) {
+                    try {
+                        HealthConnectPermissionManager.clearAllSyncStates(context)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        LOG.error("Failed to clear Health Connect sync states.", e)
+                    }
+                }
             }
             .setNegativeButton(R.string.health_connect_keep_sync_history) { _, _ ->
                 LOG.info("User cancelled Health Connect sync state reset.")
@@ -55,8 +67,15 @@ class HealthConnectResetDialogFragment : DialogFragment() {
     }
 
     private fun clearPromptFlag() {
-        // requireContext().applicationContext is used because the operation involves SharedPreferences
-        // and should ideally use the application context if the original context's lifecycle is a concern,
-        HealthConnectPermissionManager.setHealthConnectPermissionResetNeeded(requireContext().applicationContext, false)
+        val context = requireContext().applicationContext
+        GBApplication.app().applicationScope.launch(Dispatchers.IO) {
+            try {
+                HealthConnectPermissionManager.setHealthConnectPermissionResetNeeded(context, false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LOG.error("Failed to clear the Health Connect reset prompt.", e)
+            }
+        }
     }
 }

@@ -26,7 +26,6 @@ import androidx.core.content.ContextCompat;
 import androidx.fragment.app.DialogFragment;
 import androidx.health.connect.client.HealthConnectClient;
 import androidx.health.connect.client.PermissionController;
-import androidx.lifecycle.LifecycleKt;
 import androidx.preference.MultiSelectListPreference;
 import androidx.preference.MultiSelectListPreferenceDialogFragmentCompat;
 import androidx.preference.Preference;
@@ -48,25 +47,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import kotlin.Unit;
-import kotlin.coroutines.Continuation;
-import kotlin.coroutines.intrinsics.IntrinsicsKt;
-import kotlinx.coroutines.BuildersKt;
-import kotlinx.coroutines.CoroutineStart;
-import kotlinx.coroutines.Dispatchers;
 import nodomain.freeyourgadget.gadgetbridge.GBApplication;
 import nodomain.freeyourgadget.gadgetbridge.R;
 import nodomain.freeyourgadget.gadgetbridge.activities.AbstractPreferenceFragment;
 import nodomain.freeyourgadget.gadgetbridge.activities.AbstractSettingsActivityV2;
+import nodomain.freeyourgadget.gadgetbridge.activities.HealthConnectInitialSyncDialog;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 import nodomain.freeyourgadget.gadgetbridge.util.GB;
 import nodomain.freeyourgadget.gadgetbridge.util.GBPrefs;
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectClientProvider;
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectPermissionManager;
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectSyncWorker;
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectUtils;
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.PermissionsResultOutcome;
-import nodomain.freeyourgadget.gadgetbridge.activities.HealthConnectInitialSyncDialog;
 
 
 public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2 {
@@ -83,7 +75,6 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
         private static final String HC_DEVICE_SELECT_DIALOG_TAG = "HC_DEVICE_SELECT_DIALOG";
         private static final String HC_INITIAL_SYNC_DIALOG_TAG = "HC_INITIAL_SYNC_DIALOG_TAG";
 
-        private HealthConnectUtils healthConnectUtils;
         private ActivityResultLauncher<Set<String>> requestPermissionLauncher;
 
         private SwitchPreferenceCompat healthConnectEnabledPref;
@@ -104,7 +95,6 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
         public void onCreatePreferences(final Bundle savedInstanceState, final String rootKey) {
             setPreferencesFromResource(R.xml.health_connect_preferences, rootKey);
 
-            healthConnectUtils = new HealthConnectUtils();
 
             healthConnectEnabledPref = findPreference(GBPrefs.HEALTH_CONNECT_ENABLED);
             healthConnectSyncStatus = findPreference(GBPrefs.HEALTH_CONNECT_SYNC_STATUS);
@@ -118,24 +108,8 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
             requestPermissionLauncher = registerForActivityResult(
                     PermissionController.createRequestPermissionResultContract(),
                     grantedPermissions -> {
-                        PermissionsResultOutcome outcome = HealthConnectPermissionManager.handlePermissionsResult(requireContext(), grantedPermissions);
-
-                        if (outcome.getMessage() != null && getContext() != null) {
-                            GB.toast(getContext(), outcome.getMessage(), Toast.LENGTH_LONG, outcome.getMessageType());
-                        }
-
-                        GBApplication.getPrefs().getPreferences().edit().putBoolean(GBPrefs.HEALTH_CONNECT_ENABLED, outcome.getSuccess()).apply();
-                        updateHealthConnectUIState(outcome.getSuccess());
-
-                        if (outcome.getSuccess()) {
-                            if (outcome.getStartSync()) {
-                                HealthConnectInitialSyncDialog dialog = new HealthConnectInitialSyncDialog();
-                                dialog.setTargetFragment(HealthConnectPreferencesFragment.this, 0);
-                                dialog.show(getParentFragmentManager(), HC_INITIAL_SYNC_DIALOG_TAG);
-                            }
-                        } else {
-                            WorkManager.getInstance(requireContext()).cancelAllWorkByTag(HEALTH_CONNECT_SYNC_WORKER_TAG);
-                        }
+                        HealthConnectPreferencesCoroutineAdapter.handlePermissionResult(
+                                this, requireContext(), grantedPermissions, this::applyPermissionResult);
                     });
 
             setupHealthConnectSwitch();
@@ -145,6 +119,25 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
             setupDeviceMultiSelectList();
 
             checkInitialPermissionsAndUpdateUI();
+        }
+
+        private void applyPermissionResult(PermissionsResultOutcome outcome) {
+            if (outcome.getMessage() != null && getContext() != null) {
+                GB.toast(getContext(), outcome.getMessage(), Toast.LENGTH_LONG, outcome.getMessageType());
+            }
+
+            GBApplication.getPrefs().getPreferences().edit().putBoolean(GBPrefs.HEALTH_CONNECT_ENABLED, outcome.getSuccess()).apply();
+            updateHealthConnectUIState(outcome.getSuccess());
+
+            if (outcome.getSuccess()) {
+                if (outcome.getStartSync()) {
+                    HealthConnectInitialSyncDialog dialog = new HealthConnectInitialSyncDialog();
+                    dialog.setTargetFragment(HealthConnectPreferencesFragment.this, 0);
+                    dialog.show(getParentFragmentManager(), HC_INITIAL_SYNC_DIALOG_TAG);
+                }
+            } else {
+                WorkManager.getInstance(requireContext()).cancelAllWorkByTag(HEALTH_CONNECT_SYNC_WORKER_TAG);
+            }
         }
 
         @Override
@@ -292,36 +285,16 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
                 return;
             }
 
-            BuildersKt.launch(LifecycleKt.getCoroutineScope(getLifecycle()), Dispatchers.getIO(), CoroutineStart.DEFAULT, (scope, continuation) -> {
-                Object result = HealthConnectPermissionManager.INSTANCE.checkPermissionChange(requireContext(), continuation);
-                if (result == IntrinsicsKt.getCOROUTINE_SUSPENDED()) {
-                    return result;
-                }
-
-                updateUIAfterPermissionCheck();
-                return Unit.INSTANCE;
-            });
-        }
-
-        private void updateUIAfterPermissionCheck() {
-            if (!isAdded() || getActivity() == null || getActivity().isFinishing()) {
-                return;
-            }
-
-            getActivity().runOnUiThread(() -> {
+            HealthConnectPreferencesCoroutineAdapter.checkPermissionState(this, requireContext(), resetNeeded -> {
                 if (!isAdded() || getActivity() == null || getActivity().isFinishing()) {
                     return;
                 }
-                handlePermissionCheckResult();
+                if (resetNeeded) {
+                    handlePermissionsRevoked();
+                } else {
+                    checkInitialPermissionsAndUpdateUI();
+                }
             });
-        }
-
-        private void handlePermissionCheckResult() {
-            if (HealthConnectPermissionManager.isHealthConnectPermissionResetNeeded(requireContext())) {
-                handlePermissionsRevoked();
-            } else {
-                checkInitialPermissionsAndUpdateUI();
-            }
         }
 
         private void handlePermissionsRevoked() {
@@ -493,21 +466,12 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
 
 
         private void fetchAndProcessPermissions(HealthConnectClient client) {
-            BuildersKt.launch(LifecycleKt.getCoroutineScope(getLifecycle()), Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, continuation) -> {
-                Object resultFromKotlin = HealthConnectPreferencesLogicKt.getGrantedHealthConnectPermissions(client, (Continuation<? super Set<String>>) continuation);
-
-                if (resultFromKotlin == IntrinsicsKt.getCOROUTINE_SUSPENDED()) {
-                    return IntrinsicsKt.getCOROUTINE_SUSPENDED();
-                }
-
-                Set<String> grantedPermissions = (Set<String>) resultFromKotlin;
-
+            HealthConnectPreferencesCoroutineAdapter.fetchGrantedPermissions(this, client, grantedPermissions -> {
                 try {
                     processPermissionsResult(grantedPermissions);
                 } catch (Exception e) {
                     handlePermissionsProcessingError(e);
                 }
-                return Unit.INSTANCE;
             });
         }
 
@@ -590,9 +554,7 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
                 return;
             }
 
-            if (healthConnectUtils != null) {
-                requestPermissionLauncher.launch(HealthConnectPermissionManager.getRequiredHealthConnectPermissions());
-            }
+            requestPermissionLauncher.launch(HealthConnectPermissionManager.getRequiredHealthConnectPermissions());
         }
 
         private boolean needsDeviceSelection() {
@@ -686,6 +648,15 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
                 return;
             }
             healthConnectRequestPermissions.setOnPreferenceClickListener(preference -> {
+                Context context = getContext();
+                if (context == null) {
+                    return false;
+                }
+                int sdkStatus = HealthConnectClient.getSdkStatus(context);
+                if (sdkStatus != HealthConnectClient.SDK_AVAILABLE) {
+                    showSdkStatusMessage(sdkStatus);
+                    return true;
+                }
                 requestPermissionLauncher.launch(HealthConnectPermissionManager.getRequiredHealthConnectPermissions());
                 return true;
             });
@@ -738,11 +709,7 @@ public class HealthConnectPreferencesActivity extends AbstractSettingsActivityV2
                 return;
             }
 
-            if (healthConnectUtils != null) {
-                requestPermissionLauncher.launch(HealthConnectPermissionManager.getRequiredHealthConnectPermissions());
-            } else {
-                LOG.error("healthConnectUtils is null, cannot launch permissions.");
-            }
+            requestPermissionLauncher.launch(HealthConnectPermissionManager.getRequiredHealthConnectPermissions());
         }
 
         private void cleanupDeletedDevicesFromSelection(Set<String> validDeviceAddresses) {

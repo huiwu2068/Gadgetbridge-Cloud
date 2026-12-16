@@ -22,4 +22,5 @@ import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.syncers.Temperatu
 /** State intentionally retained for the lifetime of the application process. */
 internal class AndroidHealthConnectApplicationState {
     val temperatureBaselineStore = TemperatureBaselineStore<SkinBaselineCalculator>()
+    val workoutFailureRepository = DatabaseHealthConnectWorkoutFailureRepository()
 }

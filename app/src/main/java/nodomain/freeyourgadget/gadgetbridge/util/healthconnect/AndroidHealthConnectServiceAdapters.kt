@@ -135,7 +135,7 @@ internal fun androidHealthConnectSyncServices(
         deviceLookup = AndroidHealthConnectDeviceLookup(deviceManager),
         stringProvider = stringProvider,
         workoutRepository = DatabaseHealthConnectWorkoutRepository(applicationContext),
-        workoutFailureRepository = DatabaseHealthConnectWorkoutFailureRepository(),
+        workoutFailureRepository = GBApplication.app().healthConnectApplicationState.workoutFailureRepository,
         recordWriter = HealthConnectRecordWriter(stringProvider),
         temperatureBaselineStore = GBApplication.app().healthConnectApplicationState.temperatureBaselineStore
     )
@@ -158,9 +158,6 @@ internal fun androidHealthConnectWorkoutDeletionUseCase(
     permissionStore = settings,
     distanceRecordJournal = settings
 )
-
-internal fun androidHealthConnectWorkoutFailureRepository(): HealthConnectWorkoutFailureRepository =
-    DatabaseHealthConnectWorkoutFailureRepository()
 
 internal data class AndroidHealthConnectPermissionComponents(
     val settings: AndroidHealthConnectSettings,

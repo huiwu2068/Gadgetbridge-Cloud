@@ -2,12 +2,15 @@ package nodomain.freeyourgadget.gadgetbridge.activities.debug
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import com.google.android.material.datepicker.CalendarConstraints
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import nodomain.freeyourgadget.gadgetbridge.GBApplication
 import nodomain.freeyourgadget.gadgetbridge.R
 import nodomain.freeyourgadget.gadgetbridge.activities.preferences.HealthConnectPreferencesActivity.HealthConnectPreferencesFragment
@@ -16,7 +19,8 @@ import nodomain.freeyourgadget.gadgetbridge.entities.HealthConnectSyncStateDao
 import nodomain.freeyourgadget.gadgetbridge.util.DateTimeUtils
 import nodomain.freeyourgadget.gadgetbridge.util.GB
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.GadgetbridgeDataExporter
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectUtils
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectSyncRange
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.SyncCursorCodec
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectSyncWorker
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectWorkoutSync
 import org.slf4j.Logger
@@ -35,14 +39,17 @@ class HealthConnectDebugFragment : AbstractDebugFragment() {
         setPreferencesFromResource(R.xml.debug_preferences_health_connect, null)
 
         onClick(PREF_DEBUG_MANUAL_SYNC_TRIGGER) {
+            val uniqueWorkName = "HealthConnectSyncWorker_Debug";
             val syncRequest = OneTimeWorkRequest.Builder(HealthConnectSyncWorker::class.java)
                 .addTag(HealthConnectPreferencesFragment.HEALTH_CONNECT_SYNC_WORKER_TAG)
                 .build()
             WorkManager.getInstance(requireContext()).enqueueUniqueWork(
-                "HealthConnectSyncWorker_Debug",
+                uniqueWorkName,
                 ExistingWorkPolicy.KEEP,
                 syncRequest
             )
+
+            LOG.debug("Enqueued {} id:{}", uniqueWorkName, syncRequest.id)
         }
 
         onClick(PREF_DEBUG_RESET_HC_SYNC_STATE) {
@@ -81,11 +88,15 @@ class HealthConnectDebugFragment : AbstractDebugFragment() {
                     val startDate = DateTimeUtils.utcMillisToLocalDate(selection)
                     val startInstant = startDate.atStartOfDay(ZoneId.systemDefault()).toInstant()
                     val endInstant = Instant.now()
-                    try {
-                        val file = GadgetbridgeDataExporter.export(gbDevice, startInstant, endInstant)
-                        GB.toast("Exported to ${file.name}", Toast.LENGTH_LONG, GB.INFO)
-                    } catch (e: Exception) {
-                        GB.toast("Export failed: ${e.message}", Toast.LENGTH_LONG, GB.ERROR, e)
+                    lifecycleScope.launch {
+                        try {
+                            val file = GadgetbridgeDataExporter.export(gbDevice, startInstant, endInstant)
+                            GB.toast("Exported to ${file.name}", Toast.LENGTH_LONG, GB.INFO)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            GB.toast("Export failed: ${e.message}", Toast.LENGTH_LONG, GB.ERROR, e)
+                        }
                     }
                 }
                 datePicker.show(childFragmentManager, "HC_EXPORT_DATE_PICKER")
@@ -116,7 +127,8 @@ class HealthConnectDebugFragment : AbstractDebugFragment() {
                 addDynamicCategory(gbDevice.aliasOrName)
                 val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
                 for (state in syncStates) {
-                    val zonedDateTime = Instant.ofEpochMilli(HealthConnectUtils.storedSyncCursorToMillis(state.lastSyncTimestamp))
+                    val cursorMillis = SyncCursorCodec.toEpochMillis(state.lastSyncTimestamp)
+                    val zonedDateTime = Instant.ofEpochMilli(cursorMillis)
                         .atZone(ZoneId.systemDefault())
 
                     addDynamicPref(
@@ -125,10 +137,10 @@ class HealthConnectDebugFragment : AbstractDebugFragment() {
                         zonedDateTime.format(formatter)
                     ) {
                         val datePicker = MaterialDatePicker.Builder.datePicker()
-                            .setSelection(DateTimeUtils.toUtcDayStartMillis(HealthConnectUtils.storedSyncCursorToMillis(state.lastSyncTimestamp)))
+                            .setSelection(DateTimeUtils.toUtcDayStartMillis(cursorMillis))
                             .setCalendarConstraints(
                                 CalendarConstraints.Builder()
-                                    .setStart(HealthConnectUtils.MIN_VALID_SAMPLE_MILLIS)
+                                    .setStart(HealthConnectSyncRange.MIN_VALID_SAMPLE_MILLIS)
                                     .build()
                             )
                             .build()

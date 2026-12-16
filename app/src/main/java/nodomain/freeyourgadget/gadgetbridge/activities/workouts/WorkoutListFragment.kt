@@ -51,8 +51,10 @@ import nodomain.freeyourgadget.gadgetbridge.util.DateTimeUtils
 import nodomain.freeyourgadget.gadgetbridge.util.DeviceHelper
 import nodomain.freeyourgadget.gadgetbridge.util.GB
 import nodomain.freeyourgadget.gadgetbridge.util.WorkoutFilterUtils
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectWorkoutDeletion
 import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectWorkoutSync
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.WorkoutSummarySnapshot
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.scheduleAndroidHealthConnectWorkoutDeletion
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.snapshotWorkoutSummary
 import nodomain.freeyourgadget.gadgetbridge.util.kotlin.applyAccentColors
 import nodomain.freeyourgadget.gadgetbridge.util.kotlin.getSerializableCompat
 import org.slf4j.LoggerFactory
@@ -513,9 +515,9 @@ class WorkoutListFragment : Fragment() {
     }
 
     private fun deleteItems(items: List<BaseActivitySummary>) {
-        val healthConnectSnapshots = mutableListOf<HealthConnectWorkoutDeletion.WorkoutSummarySnapshot>()
+        val healthConnectSnapshots = mutableListOf<WorkoutSummarySnapshot>()
         items.forEach { item ->
-            val healthConnectSnapshot = HealthConnectWorkoutDeletion.snapshot(item)
+            val healthConnectSnapshot = snapshotWorkoutSummary(item)
             try {
                 item.delete()
                 healthConnectSnapshot?.let { healthConnectSnapshots.add(it) }
@@ -523,7 +525,7 @@ class WorkoutListFragment : Fragment() {
                 // pass delete error
             }
         }
-        HealthConnectWorkoutDeletion.deleteWorkoutsFromHealthConnect(requireContext(), healthConnectSnapshots)
+        scheduleAndroidHealthConnectWorkoutDeletion(requireContext(), healthConnectSnapshots)
         refresh()
     }
 

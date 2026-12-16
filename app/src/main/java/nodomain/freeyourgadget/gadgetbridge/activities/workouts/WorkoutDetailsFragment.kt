@@ -68,7 +68,8 @@ import nodomain.freeyourgadget.gadgetbridge.util.DateTimeUtils
 import nodomain.freeyourgadget.gadgetbridge.util.FileUtils
 import nodomain.freeyourgadget.gadgetbridge.util.GB
 import nodomain.freeyourgadget.gadgetbridge.util.elevation.ElevationTiles
-import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.HealthConnectWorkoutDeletion
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.scheduleAndroidHealthConnectWorkoutDeletion
+import nodomain.freeyourgadget.gadgetbridge.util.healthconnect.snapshotWorkoutSummary
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.FileOutputStream
@@ -443,14 +444,11 @@ class WorkoutDetailsFragment : Fragment(), MenuProvider {
                         .setMessage(getString(R.string.sports_activity_confirm_single_delete_description))
                         .setIcon(R.drawable.ic_delete_forever)
                         .setPositiveButton(R.string.yes) { _, _ ->
-                            val healthConnectSnapshot = HealthConnectWorkoutDeletion.snapshot(it.summary)
+                            val healthConnectSnapshot = snapshotWorkoutSummary(it.summary)
                             try {
                                 it.summary.delete()
                                 healthConnectSnapshot?.let { snapshot ->
-                                    HealthConnectWorkoutDeletion.deleteWorkoutsFromHealthConnect(
-                                        requireContext(),
-                                        listOf(snapshot)
-                                    )
+                                    scheduleAndroidHealthConnectWorkoutDeletion(requireContext(), listOf(snapshot))
                                 }
                             } catch (_: Exception) {
                                 // pass delete error
