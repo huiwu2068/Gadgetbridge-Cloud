@@ -2183,14 +2183,14 @@
     <string name="pref_title_navigation_apps">Застосунки для навігації</string>
     <string name="menuitem_running">Запущено</string>
     <string name="pref_sleep_mode_schedule_title">Розклад режиму сну</string>
-    <string name="clap_hands_to_wakeup_device">Плесніть у долоні, щоб увімкнути екран</string>"
+    <string name="clap_hands_to_wakeup_device">Плесніть у долоні, щоб увімкнути екран</string>
     <string name="bedtime">Початок сну</string>
     <string name="pref_vitality_score_7_day_summary">Отримувати сповіщення, коли ваша оцінка жвавості досягне 30, 60 або 100 за останні 7 днів</string>
     <string name="pref_vitality_score_title">Оцінка жвавості</string>
     <string name="pref_title_navigation_prefs">Налаштування навігації</string>
     <string name="menuitem_focus">Зосередження</string>
     <string name="pref_navigation_app_gmaps">Карти Google</string>
-    <string name="clap_hands_to_wakeup_device_summary">Повторне плескання вимкне його</string>"
+    <string name="clap_hands_to_wakeup_device_summary">Повторне плескання вимкне його</string>
     <string name="pref_summary_prefix_notification_with_app">Додавати назву застосунку-джерела до заголовка сповіщення</string>
     <string name="serial_number">Серійний номер</string>
     <string name="pref_summary_osmand_packagename">Використовується для вибору версії OsmAnd, до якої підʼєднатися</string>

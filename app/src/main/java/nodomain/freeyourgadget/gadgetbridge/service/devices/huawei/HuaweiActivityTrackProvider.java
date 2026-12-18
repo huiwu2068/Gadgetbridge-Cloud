@@ -163,6 +163,12 @@ public class HuaweiActivityTrackProvider implements ActivityTrackProvider {
             if (dp.getCadence() >= 0) {
                 gp.setCadence(dp.getCadence());
             }
+            if (dp.getPower() >= 0) {
+                gp.setPower(dp.getPower());
+            }
+            if (Float.isFinite(dp.getStanceTime()) && dp.getStanceTime() >= 0) {
+                gp.setStanceTime(dp.getStanceTime());
+            }
             if (dp.getAltitude() > GPSCoordinate.UNKNOWN_ALTITUDE) {
                 final GPSCoordinate loc = gp.getLocation();
                 if (loc == null) {

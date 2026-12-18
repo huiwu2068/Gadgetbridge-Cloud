@@ -79,7 +79,7 @@ public class HuaweiWorkoutSyncManager {
      * more rare.
      */
 
-    private record WorkoutSyncRequest(int start, int end) { }
+    private record WorkoutSyncRequest(int start, int end, int depth) { }
 
     public interface WorkoutSyncCallback {
         void syncComplete();
@@ -104,7 +104,6 @@ public class HuaweiWorkoutSyncManager {
     private WorkoutSyncRequest currentSyncRequest;
     /// Used for the callback, but also to see if there's still a sync running
     private WorkoutSyncCallback callback = null;
-    private int smallerTimeslotDepth;
 
     private List<Workout.WorkoutCount.Response.WorkoutNumbers> workoutNumbersList;
     private Workout.WorkoutCount.Response.WorkoutNumbers currentWorkoutNumbers;
@@ -123,7 +122,7 @@ public class HuaweiWorkoutSyncManager {
     public void performSync(WorkoutSyncCallback callback) {
         int start = getStartTimeFromDb();
         int end = (int) (System.currentTimeMillis() / 1000);
-        WorkoutSyncRequest syncRequest = new WorkoutSyncRequest(start, end);
+        WorkoutSyncRequest syncRequest = new WorkoutSyncRequest(start, end, 0);
 
         synchronized (supportProvider) {
             if (this.callback != null) {
@@ -145,7 +144,6 @@ public class HuaweiWorkoutSyncManager {
             this.syncRequests.clear();
             this.workoutNumbersList = null;
             this.currentDatabaseId = null;
-            this.smallerTimeslotDepth = 0;
             this.currentWorkoutMissingData = false;
         }
     }
@@ -216,13 +214,13 @@ public class HuaweiWorkoutSyncManager {
             syncSmallerTimeslot();
             return;
         }
-        if (packet.count == 0 || packet.workoutNumbers == null) {
-            this.callback.syncComplete();
-            resetState();
+        if (packet.count == 0) {
+            // An empty split interval does not mean the later window is empty.
+            syncNextFromQueue();
             return;
         }
 
-        if (packet.count != packet.workoutNumbers.size()) {
+        if (packet.workoutNumbers == null || packet.count != packet.workoutNumbers.size()) {
             LOG.error("Packet count does not match workoutNumbers size. Attempting smaller timeslot.");
             // If it errors, try to get less data - half the timeframe
             syncSmallerTimeslot();
@@ -237,21 +235,17 @@ public class HuaweiWorkoutSyncManager {
     }
 
     private void syncSmallerTimeslot() {
-        if (this.smallerTimeslotDepth >= MAX_SMALLER_TIMESLOT_DEPTH) {
-            LOG.error("Requested smaller timeslot too many times - refusing.");
+        final int start = this.currentSyncRequest.start;
+        final int end = this.currentSyncRequest.end;
+        final int depth = this.currentSyncRequest.depth;
+        if (depth >= MAX_SMALLER_TIMESLOT_DEPTH || start >= end) {
+            LOG.error("Cannot split workout synchronization timeslot further");
             handleException(null);
-            resetState();
             return;
         }
-        this.smallerTimeslotDepth += 1;
-
-        int start = this.currentSyncRequest.start;
-        int end = this.currentSyncRequest.end;
-        int half = start + (end - start) / 2;
-
-        this.syncRequests.add(new WorkoutSyncRequest(start, half));
-        this.syncRequests.add(new WorkoutSyncRequest(half + 1, end));
-
+        final int half = start + (end - start) / 2;
+        this.syncRequests.add(0, new WorkoutSyncRequest(half + 1, end, depth + 1));
+        this.syncRequests.add(0, new WorkoutSyncRequest(start, half, depth + 1));
         syncNextFromQueue();
     }
 
@@ -729,8 +723,6 @@ public class HuaweiWorkoutSyncManager {
                 this::syncNextWorkout
         );
 
-        // We reduce this by one, as it kinda forms a tree, where we want the max depth to be 3
-        this.smallerTimeslotDepth -= 1;
     }
 
     /*

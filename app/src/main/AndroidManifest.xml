@@ -221,6 +221,11 @@
             android:label="@string/pref_header_automations"
             android:parentActivityName=".activities.SettingsActivity" />
         <activity
+            android:name=".activities.drive.GoogleDriveActivity"
+            android:exported="false"
+            android:label="@string/drive_api_title" />
+
+        <activity
             android:name=".activities.automations.AutoExportDbSettingsActivity"
             android:label="@string/pref_header_auto_export_db"
             android:parentActivityName=".activities.SettingsActivity" />

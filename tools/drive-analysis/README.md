@@ -1,0 +1,5 @@
+# Analysis exports
+- Single Huawei workout: one .fit file. Standard FIT activity records contain the recognized metrics, including genuine point-level cadence. The same FIT contains Gadgetbridge v1 manufacturer-specific source records with the workout's original stored rows, summary, and associated raw files. A generic FIT reader may ignore these extra records. Keep the original file rather than a third-party re-export.
+- To recover original workout rows for analysis (including per-timestamp samples that FIT readers may not display): `python3 extract_fit_source.py activity.fit workout-source.zip`. Its manifest uses actual SQLite column names, byte arrays encoded as base64, exact floats written as hexadecimal, and lists missing disk attachments explicitly.
+- Full and incremental backups are a separate feature. Use `restore.py` together with an unbroken backup chain; run `restore.py --help` for parameters.
+- Only values actually ingested and persisted by Gadgetbridge are available. A FIT cannot recover a missing sync, a removed GPS file or other data never received from the watch.

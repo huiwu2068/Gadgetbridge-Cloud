@@ -898,7 +898,7 @@ class WorkoutDetailsFragment : Fragment(), MenuProvider {
      * summary (and the activity track, if one is available).
      */
     private suspend fun buildFitFile(workout: Workout): File = withContext(Dispatchers.IO) {
-        WorkoutUploader.buildFitFile(requireContext(), gbDevice, workout.summary, workout.data)
+        WorkoutUploader.buildFitFile(requireContext(), gbDevice, workout.summary, workout.data, fullHuaweiSource = true)
     }
 
     private fun exportFit(workout: Workout) {

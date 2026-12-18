@@ -31,7 +31,11 @@ import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import nodomain.freeyourgadget.gadgetbridge.BuildConfig
 import nodomain.freeyourgadget.gadgetbridge.GBApplication
+import nodomain.freeyourgadget.gadgetbridge.activities.drive.GoogleDriveActivity
+import nodomain.freeyourgadget.gadgetbridge.activities.drive.GoogleDriveClient
+import nodomain.freeyourgadget.gadgetbridge.database.PeriodicDbExporter
 import nodomain.freeyourgadget.gadgetbridge.R
 import nodomain.freeyourgadget.gadgetbridge.activities.AbstractPreferenceFragment
 import nodomain.freeyourgadget.gadgetbridge.util.DateTimeUtils
@@ -61,6 +65,18 @@ abstract class AbstractAutoExportSettingsFragment(
         val prefKeyRunNow = keyPrefix + "auto_export_run_now"
 
         val gbPrefs = GBApplication.getPrefs()
+        if (BuildConfig.DRIVE_API_ENABLED) {
+            val drive = Preference(requireContext()).apply {
+                title = getString(R.string.drive_api_title)
+                summary = getString(R.string.drive_api_settings_note)
+                order = 1
+                setOnPreferenceClickListener {
+                    startActivity(GoogleDriveActivity.intent(requireContext()))
+                    true
+                }
+            }
+            preferenceScreen.addPreference(drive)
+        }
 
         val exportLocationPicker = registerForActivityResult(
             StartActivityForResult()
@@ -92,6 +108,10 @@ abstract class AbstractAutoExportSettingsFragment(
         val prefExportLocation = findPreference<Preference>(prefKeyLocation)
         if (prefExportLocation != null) {
             prefExportLocation.setOnPreferenceClickListener {
+                if (exporter == PeriodicDbExporter && BuildConfig.DRIVE_API_ENABLED && GoogleDriveClient.autoDatabase(requireContext())) {
+                    startActivity(GoogleDriveActivity.intent(requireContext(), editDatabasePath = true))
+                    return@setOnPreferenceClickListener true
+                }
                 val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
                 i.type = exporter.getFileMimeType()
                 i.addCategory(Intent.CATEGORY_OPENABLE)
@@ -163,6 +183,12 @@ abstract class AbstractAutoExportSettingsFragment(
         val workManager = WorkManager.getInstance(requireContext())
 
         val gbPrefs = GBApplication.getPrefs()
+        if (exporter == PeriodicDbExporter && BuildConfig.DRIVE_API_ENABLED) {
+            val cloud = GoogleDriveClient.linked(requireContext())
+            findPreference<Preference>(GBPrefs.AUTO_EXPORT_DB_LOCATION)?.summary =
+                if (cloud != null && GoogleDriveClient.autoDatabase(requireContext())) "Google Drive / ${cloud.dbPath}"
+                else UriUtils.resolveLocationSummary(requireContext(), gbPrefs.getString(GBPrefs.AUTO_EXPORT_DB_LOCATION, ""))
+        }
         val prefKeyStatus = exporter.getKeyPrefix() + "auto_export_status"
         val prefKeyLastExecution = exporter.getKeyPrefix() + GBPrefs.AUTO_EXPORT_LAST_EXECUTION
         val prefKeyNextExecution = exporter.getKeyPrefix() + GBPrefs.AUTO_EXPORT_NEXT_EXECUTION

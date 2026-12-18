@@ -46,9 +46,6 @@ public class PebbleContentProvider extends ContentProvider {
     // this is only needed for the MatrixCursor constructor
     public static final String[] columnNames = new String[]{"0", "1", "2", "3", "4", "5", "6"};
 
-    static final String PROVIDER_NAME = "com.getpebble.android.provider";
-    static final String URL = "content://" + PROVIDER_NAME + "/state";
-    static final Uri CONTENT_URI = Uri.parse(URL);
 
     @Override
     public boolean onCreate() {
@@ -57,7 +54,7 @@ public class PebbleContentProvider extends ContentProvider {
 
     @Override
     public Cursor query(@NonNull Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
-        if (uri.equals(CONTENT_URI)) {
+        if ("/state".equals(uri.getEncodedPath()) && uri.getEncodedQuery() == null && uri.getEncodedFragment() == null) {
             MatrixCursor mc = new MatrixCursor(columnNames);
             int connected = 0;
             int pebbleKit = 0;

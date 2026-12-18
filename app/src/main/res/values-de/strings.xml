@@ -2151,7 +2151,7 @@
     <string name="menuitem_readiness">Bereitschaft</string>
     <string name="pref_summary_casio_alert_call">Klingeln (Vibration/Ton) bei eingehenden Anrufen</string>
     <string name="pref_title_casio_alert_email">Alarm für Mail-Benachrichtigungen</string>
-    <string name="clap_hands_to_wakeup_device">Klatsche in die Hände, um den Bildschirm zu aktivieren</string>"
+    <string name="clap_hands_to_wakeup_device">Klatsche in die Hände, um den Bildschirm zu aktivieren</string>
     <string name="standing_time">Steh-Zeit</string>
     <string name="active_time">Aktiv-Zeit</string>
     <string name="pref_title_send_app_notifications">Benachrichtigungen senden</string>
@@ -2204,7 +2204,7 @@
     <string name="updatefirmwareoperation_updateproblem_low_battery">Der Akku des Geräts ist zu schwach</string>
     <string name="silent_mode_normal_silent">Normal / Lautlos</string>
     <string name="silent_mode_vibrate_silent">Vibration / Lautlos</string>
-    <string name="clap_hands_to_wakeup_device_summary">Erneutes Klatschen schaltet den Bildschirm aus</string>"
+    <string name="clap_hands_to_wakeup_device_summary">Erneutes Klatschen schaltet den Bildschirm aus</string>
     <string name="busy_task_fetch_statistics">Abrufen der Statistiken</string>
     <string name="busy_task_fetch_temperature">Abrufen der Temperaturdaten</string>
     <string name="prefs_wearmode">Tragemodus</string>

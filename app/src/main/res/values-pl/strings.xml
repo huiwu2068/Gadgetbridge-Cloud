@@ -2346,7 +2346,7 @@
     <string name="wearmode_pebble">Pebble (klamra do butów)</string>
     <string name="widget_move_up">Przesuń w górę</string>
     <string name="widget_screen_delete_confirm_description">Czy na pewno chcesz usunąć \"%1$s\"?</string>
-    <string name="clap_hands_to_wakeup_device">Klaśnij dłońmi, aby wybudzić ekran</string>"
+    <string name="clap_hands_to_wakeup_device">Klaśnij dłońmi, aby wybudzić ekran</string>
     <string name="silent_mode_normal_vibrate">Normalny / Wibracje</string>
     <string name="pref_vitality_score_7_day_summary">Otrzymuj powiadomienie, gdy Twój wynik witalności osiągnie 30, 60 lub 100 w ciągu ostatnich 7 dni</string>
     <string name="activity_type_trekking">Trekking</string>
@@ -2354,7 +2354,7 @@
     <string name="widget_layout_two">2 widżety</string>
     <string name="widget_screen_delete_confirm_title">Usuń ekran widżetu</string>
     <string name="pref_device_action_dnd_alarms">Nie przeszkadzać — tylko alarmy</string>
-    <string name="clap_hands_to_wakeup_device_summary">Ponownie klaśnięcie spowoduje wygaszenie ekranu</string>"
+    <string name="clap_hands_to_wakeup_device_summary">Ponownie klaśnięcie spowoduje wygaszenie ekranu</string>
     <string name="widget_layout_top_1_bot_2">1 góra, 2 dół</string>
     <string name="widget_layout_top_2_bot_2">2 góra, 2 dół</string>
     <string name="widget_screen_min_screens">Musi być co najmniej %1$s ekranów</string>

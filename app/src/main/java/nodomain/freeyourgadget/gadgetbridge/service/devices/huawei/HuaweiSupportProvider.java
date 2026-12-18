@@ -103,6 +103,7 @@ import nodomain.freeyourgadget.gadgetbridge.entities.HuaweiSleepStageSample;
 import nodomain.freeyourgadget.gadgetbridge.entities.HuaweiSleepStatsSample;
 import nodomain.freeyourgadget.gadgetbridge.entities.HuaweiStressSample;
 import nodomain.freeyourgadget.gadgetbridge.entities.HuaweiWorkoutSummarySample;
+import nodomain.freeyourgadget.gadgetbridge.activities.drive.GoogleDriveWorkoutWorker;
 import nodomain.freeyourgadget.gadgetbridge.export.AutoFitExporter;
 import nodomain.freeyourgadget.gadgetbridge.export.AutoGpxExporter;
 import nodomain.freeyourgadget.gadgetbridge.externalevents.gps.GBLocationProviderType;
@@ -3241,6 +3242,7 @@ public class HuaweiSupportProvider {
             AutoGpxExporter.doExport(getContext(), getDevice(), summary, exportTrack);
         }
         AutoFitExporter.doExport(getContext(), getDevice(), summary, exportTrack);
+        GoogleDriveWorkoutWorker.enqueueHuawei(getContext(), summary.getId());
     }
 
     /**

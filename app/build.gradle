@@ -42,7 +42,7 @@ tasks.register("buildGitChangelog"){
         }
     }
 
-    inputs.file(gitHead)
+    if (gitHead != null) inputs.file(gitHead)
     outputs.file(changelogFile)
 
     doLast {
@@ -126,6 +126,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildToolsVersion "37.0.0"
     namespace = 'nodomain.freeyourgadget.gadgetbridge'
     compileSdk {
         version = release(37) {
@@ -140,27 +141,18 @@ android {
         //noinspection OldTargetApi
         targetSdk = 35
         // Note: update sourceCompatibility and targetCompatibility when changing minSdk
-        minSdk = 23
+        minSdk = 24
 
         // Note: always bump BOTH versionCode and versionName!
         versionName "2026.11.1"
-        versionCode 257
+        versionCode 258
         vectorDrawables.useSupportLibrary = true
         buildConfigField "String", "GIT_HASH_SHORT", "\"${getGitHashShort()}\""
         buildConfigField "String", "GIT_DIRTY_STATUS", "\"${getGitDirtyFlag()}\""
         buildConfigField "boolean", "INTERNET_ACCESS", "false"
+        buildConfigField "boolean", "DRIVE_API_ENABLED", "false"
     }
 
-    signingConfigs {
-        nightly {
-            if (System.getProperty("nightly_store_file") != null) {
-                storeFile file(System.getProperty("nightly_store_file"))
-                storePassword System.getProperty("nightly_store_password")
-                keyAlias System.getProperty("nightly_key_alias")
-                keyPassword System.getProperty("nightly_key_password")
-            }
-        }
-    }
 
     flavorDimensions += "device_type"
     productFlavors {
@@ -202,6 +194,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            debuggable false
+            applicationIdSuffix ".cloudpreview"
+            versionNameSuffix "-cloud-preview2"
+            buildConfigField "boolean", "DRIVE_API_ENABLED", "true"
+        }
         //debug {
         //    minifyEnabled true
         //    proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
@@ -220,9 +218,7 @@ android {
             debuggable false
 
             if (System.getProperty("nightly_store_file") != null) {
-                signingConfig = signingConfigs.nightly
             } else {
-                signingConfig = signingConfigs.debug
             }
         }
 
@@ -234,9 +230,7 @@ android {
             debuggable false
 
             if (System.getProperty("nightly_store_file") != null) {
-                signingConfig = signingConfigs.nightly
             } else {
-                signingConfig = signingConfigs.debug
             }
         }
     }
@@ -308,6 +302,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation "com.google.android.gms:play-services-auth:22.0.0"
     coreLibraryDesugaring libs.desugar.jdk.libs
 
     implementation libs.androidx.constraintlayout

@@ -65,6 +65,8 @@ public class FileUtils {
     private static final Logger LOG = LoggerFactory.getLogger(FileUtils.class);
 
     public static final List<String> KNOWN_PACKAGES = Arrays.asList(
+            "nodomain.freeyourgadget.gadgetbridge.drivepreview",
+            "nodomain.freeyourgadget.gadgetbridge.cloudpreview",
             "nodomain.freeyourgadget.gadgetbridge",
             "nodomain.freeyourgadget.gadgetbridge.nightly",
             "nodomain.freeyourgadget.gadgetbridge.nightly_nopebble",
@@ -502,13 +504,14 @@ public class FileUtils {
 
         final String absolutePath = file.getAbsolutePath();
         for (final String knownPackage : KNOWN_PACKAGES) {
-            final int i = absolutePath.indexOf(knownPackage);
+            final String marker = "/" + knownPackage + "/";
+            final int i = absolutePath.indexOf(marker);
             if (i < 0) {
                 continue;
             }
 
             // We found the gadgetbridge package in the path!
-            String relativePath = absolutePath.substring(i + knownPackage.length() + 1);
+            String relativePath = absolutePath.substring(i + marker.length());
             if (relativePath.startsWith("files/")) {
                 relativePath = relativePath.substring(6);
             }

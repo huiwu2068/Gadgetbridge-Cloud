@@ -36,7 +36,9 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nodomain.freeyourgadget.gadgetbridge.BuildConfig
 import nodomain.freeyourgadget.gadgetbridge.GBApplication
+import nodomain.freeyourgadget.gadgetbridge.activities.drive.GoogleDriveActivity
 import nodomain.freeyourgadget.gadgetbridge.R
 import nodomain.freeyourgadget.gadgetbridge.activities.ActivitySummariesFilter
 import nodomain.freeyourgadget.gadgetbridge.activities.workouts.statistics.WorkoutStatisticsActivity
@@ -562,6 +564,8 @@ class WorkoutListFragment : Fragment() {
             box.isChecked = prefs.getBoolean(prefKey(part), part != WorkoutBatchExporter.Part.RAW)
         }
         val shareAs = view.findViewById<RadioGroup>(R.id.workout_export_share_as)
+        view.findViewById<View>(R.id.workout_export_google_drive).visibility =
+            if (BuildConfig.DRIVE_API_ENABLED) View.VISIBLE else View.GONE
         shareAs.check(
             if (prefs.getBoolean(PREF_EXPORT_AS_ZIP, false)) R.id.workout_export_zip else R.id.workout_export_separate
         )
@@ -576,23 +580,30 @@ class WorkoutListFragment : Fragment() {
                     putBoolean(PREF_EXPORT_AS_ZIP, asZip)
                     apply()
                 }
-                val parts = boxes.filterValues { it.isChecked }.keys
-                exportWorkouts(summaries, parts, asZip)
+                val toDrive = shareAs.checkedRadioButtonId == R.id.workout_export_google_drive
+                val oneDriveFit = toDrive && summaries.size == 1
+                val parts = if (oneDriveFit) setOf(WorkoutBatchExporter.Part.FIT) else boxes.filterValues { it.isChecked }.keys
+                exportWorkouts(summaries, parts, if (toDrive) !oneDriveFit else asZip, toDrive)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
         dialog.show()
         val ok = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        ok.isEnabled = boxes.values.any { it.isChecked }
-        boxes.values.forEach { box ->
-            box.setOnCheckedChangeListener { _, _ -> ok.isEnabled = boxes.values.any { it.isChecked } }
+        fun updateExportOptions() {
+            val singleDriveFit = summaries.size == 1 && shareAs.checkedRadioButtonId == R.id.workout_export_google_drive
+            boxes.forEach { (_, box) -> box.isEnabled = !singleDriveFit }
+            ok.isEnabled = singleDriveFit || boxes.values.any { it.isChecked }
         }
+        shareAs.setOnCheckedChangeListener { _, _ -> updateExportOptions() }
+        boxes.values.forEach { box -> box.setOnCheckedChangeListener { _, _ -> updateExportOptions() } }
+        updateExportOptions()
     }
 
     private fun exportWorkouts(
         summaries: List<BaseActivitySummary>,
         parts: Set<WorkoutBatchExporter.Part>,
-        asZip: Boolean
+        asZip: Boolean,
+        toDrive: Boolean
     ) {
         val context = requireContext()
         actionMode?.finish()
@@ -600,7 +611,7 @@ class WorkoutListFragment : Fragment() {
         lifecycleScope.launch {
             val result = try {
                 withContext(Dispatchers.IO) {
-                    WorkoutBatchExporter.export(context, summaries, parts, asZip)
+                    WorkoutBatchExporter.export(context, summaries, parts, asZip, retainForDrive = toDrive)
                 }
             } catch (e: Exception) {
                 LOG.error("Failed to export workouts", e)
@@ -629,11 +640,17 @@ class WorkoutListFragment : Fragment() {
                     GB.WARN
                 )
             }
-            AndroidUtils.shareFiles(
-                context,
-                result.files,
-                WorkoutBatchExporter.mimeTypeFor(result.files)
-            )
+            if (toDrive) {
+                val archive = result.files.singleOrNull()
+                if (archive != null) startActivity(GoogleDriveActivity.intent(context, archive))
+                else GB.toast(context, getString(R.string.workout_export_nothing), Toast.LENGTH_LONG, GB.ERROR)
+            } else {
+                AndroidUtils.shareFiles(
+                    context,
+                    result.files,
+                    WorkoutBatchExporter.mimeTypeFor(result.files)
+                )
+            }
         }
     }
 

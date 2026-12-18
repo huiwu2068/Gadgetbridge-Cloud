@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_export_google_drive">Upload to Drive (single workout FIT, multiple ZIP)</string>
+    <string name="drive_api_title">Connect Google Drive</string>
+    <string name="drive_api_settings_note">Link for selected workout uploads. Manage workout uploads and the destination of automatic database backups.</string>
+    <string name="drive_api_connect">Connect or reconnect</string>
+    <string name="drive_api_upload">Upload selected workout file to Drive</string>
+    <string name="drive_api_disconnect">Remove local connection</string>
+    <string name="drive_api_not_connected">Not connected. Connect to create or reuse a private Gadgetbridge Backups folder. Nothing is uploaded until you tap Upload.</string>
+    <string name="drive_api_connected">Connected: %1$s\nWorkout folder: %2$s\nDatabase folder: %3$s</string>
+    <string name="drive_api_google_account">Google account</string>
+    <string name="drive_api_cancelled">Google authorization was cancelled.</string>
+    <string name="drive_api_no_play">Google Play services are missing or need updating. The Google Drive app is not required.</string>
+    <string name="drive_api_wait">Waiting for Google authorization…</string>
+    <string name="drive_api_auth_error">Google authorization failed. Check Google Play services and the app OAuth registration.</string>
+    <string name="drive_api_no_file">No workout file is available. Go back and export again.</string>
+    <string name="drive_api_uploaded">Upload confirmed by Google Drive.</string>
+    <string name="drive_api_account_changed">Google returned a different account. No workout was uploaded. Reconnect to change accounts.</string>
+    <string name="drive_api_http_error">Drive rejected the request (HTTP %1$d). Check API setup, folder access or storage.</string>
+    <string name="drive_api_network_error">Unable to reach Google Drive or read the export file.</string>
+    <string name="drive_api_auto_workouts">Auto-upload a FIT for each synced Huawei workout</string>
+    <string name="drive_api_auto_db">Scheduled analysis backups (full then incremental)</string>
+    <string name="drive_api_auto_db_consent">Sends the stored activity database and device files to your private Drive folder. First a full ZIP, then incremental ZIPs that can restore the full data. Turn on the automatic database schedule separately.</string>
+    <string name="drive_api_auto_status">Last automatic workout upload: %1$s</string>
+    <string name="drive_api_auto_uploaded_at">Upload confirmed at %1$s</string>
+    <string name="drive_api_auto_workout_consent">Future Huawei workout syncs may include routes and heart-rate samples. Only turn this on if you want those workouts in your private Drive folder.</string>
+    <string name="drive_api_workout_path">Set workout folder</string>
+    <string name="drive_api_db_path">Set database folder</string>
+    <string name="drive_api_path_hint">Enter a My Drive path such as Backups/Workouts, or paste a link to a private folder this app can already access. Missing visible path components will be created. Existing folders that have not been authorized cannot be selected by name.</string>
+    <string name="drive_api_path_error">Folder unavailable. Choose a private folder accessible to this app, or use a fresh path.</string>
+    <string name="drive_api_full_backup">Upload a full backup ZIP now</string>
+    <string name="drive_api_full_backup_consent">Back up the full activity database and device data files to your private Drive folder? This may include routes, heart rate and other health records.</string>
+    <string name="drive_api_full_queued">Full backup queued. Keep network access available.</string>
+</resources>

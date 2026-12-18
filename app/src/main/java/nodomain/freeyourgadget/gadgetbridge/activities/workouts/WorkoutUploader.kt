@@ -26,7 +26,10 @@ import nodomain.freeyourgadget.gadgetbridge.externalservices.wanderer.WandererAp
 import nodomain.freeyourgadget.gadgetbridge.externalservices.wanderer.WandererTokenManager
 import nodomain.freeyourgadget.gadgetbridge.entities.BaseActivitySummary
 import nodomain.freeyourgadget.gadgetbridge.entities.WorkoutUpload
+import nodomain.freeyourgadget.gadgetbridge.devices.huawei.HuaweiCoordinator
 import nodomain.freeyourgadget.gadgetbridge.export.FitExporter
+import nodomain.freeyourgadget.gadgetbridge.export.FitSourceRecords
+import nodomain.freeyourgadget.gadgetbridge.export.HuaweiWorkoutFitSource
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice
 import nodomain.freeyourgadget.gadgetbridge.model.ActivityKind
 import nodomain.freeyourgadget.gadgetbridge.model.ActivitySummaryData
@@ -77,7 +80,9 @@ object WorkoutUploader {
         context: Context,
         gbDevice: GBDevice,
         summary: BaseActivitySummary,
-        summaryData: ActivitySummaryData? = null
+        summaryData: ActivitySummaryData? = null,
+        fullHuaweiSource: Boolean = false,
+        outputDirectory: File? = null,
     ): File {
         val effectiveSummaryData = summaryData ?: summary.summaryData?.let {
             try {
@@ -88,7 +93,7 @@ object WorkoutUploader {
             }
         }
         val fileName = ActivitySummaryUtils.getExportBaseName(context, summary) + ".fit"
-        val cacheSubDir = File(context.cacheDir, "raw")
+        val cacheSubDir = outputDirectory ?: File(context.cacheDir, "raw")
         cacheSubDir.mkdirs()
         val outFile = File(cacheSubDir, fileName)
 
@@ -104,7 +109,18 @@ object WorkoutUploader {
                 LOG.warn("Failed to load activity track for FIT export", e)
                 null
             }
-            FitExporter().performExport(track, summary, effectiveSummaryData, outFile)
+            try {
+                val preserveSource = fullHuaweiSource && gbDevice.deviceCoordinator is HuaweiCoordinator
+                FitExporter(FitExporter.DEFAULT_MANUFACTURER_ID, preserveSource)
+                    .performExport(track, summary, effectiveSummaryData, outFile)
+                if (preserveSource) {
+                    val archive = HuaweiWorkoutFitSource.archive(summary)
+                    outFile.writeBytes(FitSourceRecords.append(outFile.readBytes(), archive))
+                }
+            } catch (e: Exception) {
+                outFile.delete()
+                throw e
+            }
         }
         return outFile
     }

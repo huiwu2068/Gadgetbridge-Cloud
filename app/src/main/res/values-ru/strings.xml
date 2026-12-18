@@ -2354,8 +2354,8 @@
     <string name="pref_device_action_dnd_off">Не беспокоить - Выключено</string>
     <string name="silent_mode_normal_silent">Нормальный / Беззвучный</string>
     <string name="activity_type_wrestling">Борьба</string>
-    <string name="clap_hands_to_wakeup_device">Активировать экран хлопком руками</string>"
-    <string name="clap_hands_to_wakeup_device_summary">Повторный хлопок погасит его</string>"
+    <string name="clap_hands_to_wakeup_device">Активировать экран хлопком руками</string>
+    <string name="clap_hands_to_wakeup_device_summary">Повторный хлопок погасит его</string>
     <string name="pixoo_power_saving_summary">Экран погаснет после продолжительной тишины, замеченной микрофоном</string>
     <string name="pref_title_fossil_hr_navigation_instructions">Указания по навигации</string>
     <string name="pref_summary_fossil_hr_navigation_instructions">Настройки встроенного приложения навигации</string>

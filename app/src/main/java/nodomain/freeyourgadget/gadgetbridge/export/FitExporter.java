@@ -77,6 +77,7 @@ public class FitExporter {
     public static final int DEFAULT_MANUFACTURER_ID = 255;
 
     private final int manufacturerId;
+    private final boolean preserveZeroCadence;
 
     // FIT event enum values (subset)
     private static final int ACTIVITY_TYPE_MANUAL = 0;
@@ -119,7 +120,12 @@ public class FitExporter {
     }
 
     public FitExporter(final int manufacturerId) {
+        this(manufacturerId, false);
+    }
+
+    public FitExporter(final int manufacturerId, final boolean preserveZeroCadence) {
         this.manufacturerId = manufacturerId;
+        this.preserveZeroCadence = preserveZeroCadence;
     }
 
     /**
@@ -306,7 +312,7 @@ public class FitExporter {
         // pollutes downstream graphs in Strava/Garmin Connect/Endurain. Detect once
         // up front and pass the flags to buildRecord so it can suppress those fields
         // on every record. HR is already gated on >0 inside buildRecord.
-        boolean trackHasCadence = false;
+        boolean trackHasCadence = preserveZeroCadence;
         boolean trackHasPower = false;
         for (final List<ActivityPoint> seg : segments) {
             for (final ActivityPoint p : seg) {

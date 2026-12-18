@@ -2,12 +2,17 @@ package nodomain.freeyourgadget.gadgetbridge.util
 
 import android.content.Context
 import androidx.core.content.edit
+import androidx.work.Constraints
+import androidx.work.NetworkType
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
+import nodomain.freeyourgadget.gadgetbridge.BuildConfig
 import nodomain.freeyourgadget.gadgetbridge.GBApplication
+import nodomain.freeyourgadget.gadgetbridge.activities.drive.GoogleDriveClient
+import nodomain.freeyourgadget.gadgetbridge.database.DatabaseExportWorker
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.time.Duration
@@ -70,6 +75,7 @@ abstract class PeriodicExporter {
                 autoExportInterval.toLong(),
                 TimeUnit.HOURS
             ).setInitialDelay(initialDelayMillis, TimeUnit.MILLISECONDS)
+                .setConstraints(exportConstraints(context))
                 .addTag(getWorkTag())
                 .addTag("$TAG_CREATED_AT${System.currentTimeMillis()}")
                 .build()
@@ -105,11 +111,20 @@ abstract class PeriodicExporter {
     fun executeNow() {
         val workManager = WorkManager.getInstance(GBApplication.getContext())
         val exportRequest = OneTimeWorkRequest.Builder(getWorkerClass())
+            .setConstraints(exportConstraints(GBApplication.getContext()))
             .addTag(getWorkTag())
             .addTag("$TAG_CREATED_AT${System.currentTimeMillis()}")
             .build()
         workManager.enqueue(exportRequest)
     }
+
+    private fun exportConstraints(context: Context): Constraints =
+        if (BuildConfig.DRIVE_API_ENABLED && getWorkerClass() == DatabaseExportWorker::class.java &&
+            GoogleDriveClient.autoDatabase(context)) {
+            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        } else {
+            Constraints.NONE
+        }
 
     fun getWorkTag(): String {
         return "${getKeyPrefix()}exporter_worker"

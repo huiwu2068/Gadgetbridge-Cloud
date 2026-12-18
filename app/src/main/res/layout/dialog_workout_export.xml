@@ -50,5 +50,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/workout_export_one_zip" />
+
+        <RadioButton
+            android:id="@+id/workout_export_google_drive"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/workout_export_google_drive" />
     </RadioGroup>
 </LinearLayout>

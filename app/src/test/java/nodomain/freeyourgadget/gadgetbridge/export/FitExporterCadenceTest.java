@@ -94,6 +94,32 @@ public class FitExporterCadenceTest {
         assertNull(onlySession(fit).getAvgFractionalCadence());
     }
 
+    @Test
+    public void sourcePreservingFitKeepsZeroCadenceAndLeavesMissingDataMissing() throws Exception {
+        final BaseActivitySummary summary = new BaseActivitySummary();
+        summary.setStartTime(new Date(START * 1000L));
+        summary.setEndTime(new Date((START + 3) * 1000L));
+        summary.setActivityKind(ActivityKind.CYCLING.getCode());
+        final ActivityTrack track = new ActivityTrack();
+        for (int i = 0; i < 3; i++) {
+            final ActivityPoint point = new ActivityPoint(new Date((START + i) * 1000L));
+            point.setHeartRate(150);
+            if (i != 1) point.setCadence(0);
+            track.addTrackPoint(point);
+        }
+        final File out = tmp.newFile("samples.fit");
+        new FitExporter(FitExporter.DEFAULT_MANUFACTURER_ID, true)
+                .performExport(track, summary, new ActivitySummaryData(), out);
+        final List<FitRecord> samples = new ArrayList<>();
+        for (final RecordData record : FitFile.parseIncoming(out).getRecords()) {
+            if (record instanceof FitRecord) samples.add((FitRecord) record);
+        }
+        assertEquals(3, samples.size());
+        assertEquals(Integer.valueOf(0), samples.get(0).getCadence());
+        assertNull(samples.get(1).getCadence());
+        assertEquals(Integer.valueOf(0), samples.get(2).getCadence());
+    }
+
     /** Exports one point per second, alternating {@code cadence} and {@code cadence + 1}. */
     private FitFile export(final ActivityKind kind, final int cadence, final ActivitySummaryData data) throws Exception {
         final BaseActivitySummary summary = new BaseActivitySummary();

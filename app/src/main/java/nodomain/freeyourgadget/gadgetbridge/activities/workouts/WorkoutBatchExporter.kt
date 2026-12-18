@@ -58,11 +58,21 @@ object WorkoutBatchExporter {
         context: Context,
         summaries: List<BaseActivitySummary>,
         parts: Set<Part>,
-        asZip: Boolean
+        asZip: Boolean,
+        retainForDrive: Boolean = false
     ): Result {
-        val outDir = File(context.cacheDir, "raw/workouts")
-        outDir.deleteRecursively()
-        outDir.mkdirs()
+        val outDir = if (retainForDrive) {
+            val root = File(context.cacheDir, "raw/drive-workouts")
+            root.mkdirs()
+            val cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+            root.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+            File(root, java.util.UUID.randomUUID().toString()).apply { check(mkdir()) }
+        } else {
+            File(context.cacheDir, "raw/workouts").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+        }
 
         val sink = if (asZip) ZipSink(File(outDir, zipName(summaries))) else DirSink(outDir)
         val usedNames = HashSet<String>()
@@ -81,6 +91,9 @@ object WorkoutBatchExporter {
                             sink.put(name, time) { out -> file.inputStream().use { it.copyTo(out) } }
                         } finally {
                             deleteIfCached(context, outDir, file)
+                            if (file.parentFile?.parentFile == context.cacheDir && file.parentFile?.name?.startsWith("gb-fit") == true) {
+                                file.parentFile?.delete()
+                            }
                         }
                     } catch (e: Exception) {
                         LOG.warn("Could not export {} for summary {}", name, summary.id, e)
@@ -89,7 +102,15 @@ object WorkoutBatchExporter {
                 }
 
                 if (Part.FIT in parts) {
-                    add("$base.fit") { WorkoutUploader.buildFitFile(context, gbDevice, summary) }
+                    add("$base.fit") {
+                        val stage = File(context.cacheDir, "gb-fit-" + java.util.UUID.randomUUID()).apply { check(mkdir()) }
+                        try {
+                            WorkoutUploader.buildFitFile(context, gbDevice, summary, fullHuaweiSource = true, outputDirectory = stage)
+                        } catch (e: Exception) {
+                            stage.deleteRecursively()
+                            throw e
+                        }
+                    }
                 }
                 if (Part.GPX in parts && WorkoutUploader.summaryHasTrack(summary)) {
                     add("$base.gpx") {

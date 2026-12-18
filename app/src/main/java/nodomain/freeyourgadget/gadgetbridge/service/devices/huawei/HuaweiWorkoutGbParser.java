@@ -135,14 +135,25 @@ public class HuaweiWorkoutGbParser implements ActivitySummaryParser {
         if (dataSample.getSpeed() != -1) {
             ac.setSpeed(dataSample.getSpeed() / 10.0f);
         }
-        if (summary.getNewSteps() && (type == ActivityKind.WALKING || type == ActivityKind.OUTDOOR_WALKING)) {
-            if (dataSample.getStepRate() != -1) {
-                ac.setCadence(dataSample.getStepRate() & 0xFF);
-            }
-        } else {
-            if (dataSample.getCadence() != -1) {
-                ac.setCadence(dataSample.getCadence());
-            }
+        final boolean stepSport = ActivityKind.getCycleUnit(type) == ActivityKind.CycleUnit.STEPS;
+        final boolean walkPrefersStepRate = summary.getNewSteps()
+                && (type == ActivityKind.WALKING || type == ActivityKind.OUTDOOR_WALKING);
+        if (walkPrefersStepRate && dataSample.getStepRate() != -1) {
+            ac.setCadence(dataSample.getStepRate() & 0xFF);
+        } else if ((type == ActivityKind.CYCLING || type == ActivityKind.INDOOR_CYCLING)
+                && dataSample.getRideCadence() != -1) {
+            ac.setCadence(dataSample.getRideCadence() & 0xFF);
+        } else if (dataSample.getCadence() >= 0) {
+            ac.setCadence(dataSample.getCadence());
+        } else if (stepSport && dataSample.getStepRate() != -1) {
+            ac.setCadence(dataSample.getStepRate() & 0xFF);
+        }
+        if ((type == ActivityKind.CYCLING || type == ActivityKind.INDOOR_CYCLING)
+                && dataSample.getCyclingPower() >= 0) {
+            ac.setPower(dataSample.getCyclingPower());
+        }
+        if (stepSport && dataSample.getGroundContactTime() >= 0) {
+            ac.setStanceTime(dataSample.getGroundContactTime());
         }
         if (dataSample.getSwolf() != -1) {
             ac.setSwolf(dataSample.getSwolf());

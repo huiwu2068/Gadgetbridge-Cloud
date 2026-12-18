@@ -2327,7 +2327,7 @@
     <string name="wearmode_pebble">حصاة (مشبك الحذاء)</string>
     <string name="widget_move_up">تحرك للأعلى</string>
     <string name="widget_screen_delete_confirm_description">هل أنت متأكد أنك تريد حذف \'%1$s\'؟</string>
-    <string name="clap_hands_to_wakeup_device">صفق اليدين لرفع الشاشة</string>"
+    <string name="clap_hands_to_wakeup_device">صفق اليدين لرفع الشاشة</string>
     <string name="silent_mode_normal_vibrate">عادي / اهتزاز</string>
     <string name="pref_title_goal_secondary">هدف ثانوي</string>
     <string name="pref_vitality_score_7_day_summary">احصل على إشعار عندما تصل درجة حيويتك إلى 30 أو 60 أو 100 خلال الأيام السبعة الماضية</string>
@@ -2336,7 +2336,7 @@
     <string name="widget_layout_two">2 عناصر واجهة مستخدم</string>
     <string name="widget_screen_delete_confirm_title">حذف شاشة القطعة</string>
     <string name="pref_device_action_dnd_alarms">عدم الإزعاج - الإنذارات فقط</string>
-    <string name="clap_hands_to_wakeup_device_summary">التصفيق مرة أخرى سوف يطفئ الشاشة</string>"
+    <string name="clap_hands_to_wakeup_device_summary">التصفيق مرة أخرى سوف يطفئ الشاشة</string>
     <string name="widget_layout_top_1_bot_2">1 أعلى، 2 أسفل</string>
     <string name="widget_layout_top_2_bot_2">2 أعلى، 2 أسفل</string>
     <string name="widget_screen_min_screens">يجب أن يكون هناك %1$s من الشاشات على الأقل</string>
