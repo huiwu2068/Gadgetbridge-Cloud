@@ -1,3 +1,19 @@
+# Gadgetbridge Cloud
+
+Gadgetbridge Cloud 是基于 [Gadgetbridge](https://gadgetbridge.org/) 的独立 Android 版本，提供手表锻炼记录的 FIT 导出，以及可选的 Google Drive 全量和增量备份。它不是官方 Gadgetbridge 应用。
+
+**[下载 Android 安装包](https://github.com/huiwu2068/Gadgetbridge-Cloud/releases)**：打开对应版本，在 **Assets** 下载 `.apk`。首次安装可以直接使用。若正在使用官方 Gadgetbridge，请先保留原应用并导出本地 ZIP 备份；两个应用不能互相覆盖安装。
+
+Gadgetbridge Cloud is an independent Android build of Gadgetbridge with workout FIT export and optional full and incremental Google Drive backups. **[Download the Android APK](https://github.com/huiwu2068/Gadgetbridge-Cloud/releases)** under **Assets**. It installs separately from the official app; back up existing data before migrating.
+
+[修改记录 / Release notes](DRIVE-RELEASE-NOTES.md) · [隐私政策 / Privacy policy](https://huiwu2068.github.io/Gadgetbridge-Cloud/privacy.html)
+
+---
+
+## Upstream Gadgetbridge
+
+The links below refer to the original Gadgetbridge project, not the Gadgetbridge Cloud download.
+
 Gadgetbridge is hosted on [codeberg.org](https://codeberg.org/Freeyourgadget/Gadgetbridge/).
 
 
