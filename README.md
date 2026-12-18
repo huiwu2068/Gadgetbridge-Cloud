@@ -8,6 +8,14 @@ Gadgetbridge Cloud is an independent Android build of Gadgetbridge with workout 
 
 [修改记录 / Release notes](DRIVE-RELEASE-NOTES.md) · [隐私政策 / Privacy policy](https://huiwu2068.github.io/Gadgetbridge-Cloud/privacy.html)
 
+## 安装与备份常见问题
+
+- **从官方 Gadgetbridge 迁移：** 在旧应用里用「导出 ZIP」保存本地备份，再导入到尚未保存记录的 Gadgetbridge Cloud。导入会覆盖接收应用的数据，不会合并。确认新应用能看到旧记录并连接手表后，再考虑移除旧应用。[原版备份和导入说明](https://gadgetbridge.org/internals/development/data-management/#importing-data)
+- **开启 Google Drive 定时备份：** 在自动化设置中开启「自动导出数据库」并设定间隔，再在 Google Drive 设置中开启「定时分析备份」。「立即上传全量备份 ZIP」只上传一次，不会开启定时任务。
+- **两种 ZIP 不通用：** Drive 的全量／增量 ZIP 用于备份和分析已保存在手机里的健康数据、锻炼和配套文件。迁移请使用应用的本地「导出 ZIP」，不要在「导入 ZIP」里选 Drive 分析备份。
+
+**Migration and scheduled backups:** Import a local ZIP only into an empty installation; importing replaces existing data. For scheduled Drive backups, enable automatic database export, set a non-zero interval, and turn on scheduled analysis backup in the Drive settings. A manual full upload does not enable scheduling. Drive analysis backups are not local migration ZIPs.
+
 ---
 
 ## Upstream Gadgetbridge
