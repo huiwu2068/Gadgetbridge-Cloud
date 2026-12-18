@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_reset_fetch_choose_device">选择要重设刷新日期的设备</string>
+    <string name="workout_reset_fetch_date_for_device">重设刷新日期：%1$s</string>
+    <string name="workout_reset_fetch_no_supported_device">没有支持运动同步的设备。</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_gps_action_failed">无法打开 GPS 轨迹</string>
+    <string name="workout_gps_action_failed_hint">请确认这次运动已记录 GPS；打开 GPX 文件需要手机上有能查看轨迹的应用。</string>
+</resources>

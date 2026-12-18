@@ -59,7 +59,7 @@ import nodomain.freeyourgadget.gadgetbridge.util.kotlin.applyAccentColors
 import nodomain.freeyourgadget.gadgetbridge.util.kotlin.getSerializableCompat
 import org.slf4j.LoggerFactory
 import java.util.BitSet
-import java.util.Calendar
+import java.time.ZoneId
 import java.util.Locale
 
 /**
@@ -477,39 +477,70 @@ class WorkoutListFragment : Fragment() {
     }
 
     private fun resetFetchTimestampToChosenDate() {
-        if (deviceFilter == ActivitySummariesFilter.ALL_DEVICES) {
-            GB.toast(
+        val manager = GBApplication.app().deviceManager
+        val supportedDevices = manager.devices.filter { device ->
+            device.deviceCoordinator.supportsRecordedActivities(device) &&
+                device.deviceCoordinator.supportsDataFetching(device)
+        }
+
+        // A user-selected device takes precedence; choosing a reset target never changes the list filter.
+        if (deviceFilter != ActivitySummariesFilter.ALL_DEVICES) {
+            val filteredDevice = DeviceHelper.getInstance().findDeviceByDatabaseId(deviceFilter)
+            val selected = supportedDevices.firstOrNull { it.address.equals(filteredDevice?.address, true) }
+            if (selected != null) {
+                showFetchTimestampDatePicker(selected)
+                return
+            }
+        }
+
+        val connected = supportedDevices.filter { it.isConnected }
+        val candidates = connected.ifEmpty { supportedDevices }
+        when {
+            candidates.isEmpty() -> GB.toast(
                 requireContext(),
-                getString(R.string.reset_fetch_timestamp_select_device),
-                Toast.LENGTH_LONG,
+                getString(R.string.workout_reset_fetch_no_supported_device),
+                Toast.LENGTH_SHORT,
                 GB.INFO
             )
-            return
+
+            candidates.size == 1 -> showFetchTimestampDatePicker(candidates.single())
+
+            else -> {
+                val names = candidates.map { it.aliasOrName }
+                val displayNames = candidates.mapIndexed { index, device ->
+                    val label = names[index]
+                    if (names.count { it == label } > 1) {
+                        "$label (${device.address.takeLast(5)})"
+                    } else {
+                        label
+                    }
+                }
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.workout_reset_fetch_choose_device)
+                    .setItems(displayNames.toTypedArray()) { _, which ->
+                        showFetchTimestampDatePicker(candidates[which])
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
         }
-        val device = DeviceHelper.getInstance().findDeviceByDatabaseId(deviceFilter)
-        if (device == null) {
-            GB.toast(
-                requireContext(),
-                getString(R.string.reset_fetch_timestamp_select_device),
-                Toast.LENGTH_LONG,
-                GB.INFO
-            )
-            return
-        }
+    }
+
+    private fun showFetchTimestampDatePicker(device: GBDevice) {
         val datePicker = MaterialDatePicker.Builder.datePicker()
+            .setTitleText(getString(R.string.workout_reset_fetch_date_for_device, device.aliasOrName))
             .setSelection(MaterialDatePicker.todayInUtcMilliseconds())
             .build()
         datePicker.addOnPositiveButtonClickListener { selection ->
-            val selectedDate = DateTimeUtils.utcMillisToLocalDate(selection)
-            val date = Calendar.getInstance().apply {
-                set(selectedDate.year, selectedDate.monthValue - 1, selectedDate.dayOfMonth)
+            // A removed device must not have its preferences recreated by an already-open picker.
+            if (GBApplication.app().deviceManager.getDeviceByAddress(device.address) == null) {
+                return@addOnPositiveButtonClickListener
             }
-            val timestamp = date.timeInMillis - 1000
-            GBApplication.getDeviceSpecificSharedPrefs(device.address).edit().apply {
-                remove("lastSportsActivityTimeMillis")
-                putLong("lastSportsActivityTimeMillis", timestamp)
-                apply()
-            }
+            val localDate = DateTimeUtils.utcMillisToLocalDate(selection)
+            // Start just before local midnight so workouts from the entire selected day can be read.
+            val timestamp = localDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - 1000L
+            GBApplication.getDeviceSpecificSharedPrefs(device.address)
+                .edit().putLong("lastSportsActivityTimeMillis", timestamp).apply()
         }
         datePicker.show(childFragmentManager, "WORKOUT_FETCH_DATE_PICKER")
     }
@@ -591,7 +622,9 @@ class WorkoutListFragment : Fragment() {
         val ok = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         fun updateExportOptions() {
             val singleDriveFit = summaries.size == 1 && shareAs.checkedRadioButtonId == R.id.workout_export_google_drive
-            boxes.forEach { (_, box) -> box.isEnabled = !singleDriveFit }
+            boxes.forEach { (_, box) -> box.visibility = if (singleDriveFit) View.GONE else View.VISIBLE }
+            view.findViewById<View>(R.id.workout_export_drive_hint).visibility =
+                if (singleDriveFit) View.VISIBLE else View.GONE
             ok.isEnabled = singleDriveFit || boxes.values.any { it.isChecked }
         }
         shareAs.setOnCheckedChangeListener { _, _ -> updateExportOptions() }
@@ -645,11 +678,16 @@ class WorkoutListFragment : Fragment() {
                 if (archive != null) startActivity(GoogleDriveActivity.intent(context, archive))
                 else GB.toast(context, getString(R.string.workout_export_nothing), Toast.LENGTH_LONG, GB.ERROR)
             } else {
-                AndroidUtils.shareFiles(
-                    context,
-                    result.files,
-                    WorkoutBatchExporter.mimeTypeFor(result.files)
-                )
+                try {
+                    AndroidUtils.shareFiles(
+                        requireActivity(),
+                        result.files,
+                        WorkoutBatchExporter.mimeTypeFor(result.files)
+                    )
+                } catch (e: Exception) {
+                    LOG.error("Could not open workout share menu", e)
+                    GB.toast(context, getString(R.string.activity_error_share_failed), Toast.LENGTH_LONG, GB.ERROR)
+                }
             }
         }
     }

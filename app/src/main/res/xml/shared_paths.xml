@@ -2,7 +2,7 @@
 <!-- defines directories shared to other applications -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="external_files" path="."/>
-    <files-path name="gpx" path="./" />
+    <files-path name="internal_files" path="./" />
     <cache-path name="raw" path="raw/" />
     <cache-path name="gpx" path="gpx/" />
     <cache-path name="csv" path="csv/" />

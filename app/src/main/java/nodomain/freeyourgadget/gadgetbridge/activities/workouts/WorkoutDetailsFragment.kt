@@ -40,7 +40,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.tabs.TabLayoutMediator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,7 +95,7 @@ class WorkoutDetailsFragment : Fragment(), MenuProvider {
     private val workoutValueFormatter = WorkoutValueFormatter()
 
     private var menu: Menu? = null
-
+    private var preparingWorkoutFile = false
     private lateinit var workoutViewModel: WorkoutViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -500,8 +502,6 @@ class WorkoutDetailsFragment : Fragment(), MenuProvider {
 
         val overflowMenu = menu.findItem(R.id.activity_detail_overflowMenu)?.subMenu
         if (overflowMenu != null) {
-            overflowMenu.findItem(R.id.activity_action_show_gpx)?.isVisible = hasGpx
-            overflowMenu.findItem(R.id.activity_action_share_gpx)?.isVisible = hasGpx
             overflowMenu.findItem(R.id.activity_action_dev_inspect_file)?.isVisible =
                 hasRawDetailsPath && workout.summary.rawDetailsPath?.lowercase(Locale.ROOT)?.endsWith(".fit") == true
             overflowMenu.findItem(R.id.activity_action_dev_share_raw_summary)?.isVisible = hasRawSummary
@@ -701,50 +701,26 @@ class WorkoutDetailsFragment : Fragment(), MenuProvider {
         }
     }
 
-    private fun viewGpxTrack() {
+    private fun viewGpxTrack() = openGpxTrack(share = false)
+
+    private fun shareGpxTrack() = openGpxTrack(share = true)
+
+    private fun openGpxTrack(share: Boolean) {
         val workout = currentWorkout ?: return
-        val activityTrackProvider = gbDevice.deviceCoordinator.getActivityTrackProvider(gbDevice, requireContext())
-        val gpxFile = ActivitySummaryUtils.getShareableGpxFile(activityTrackProvider, gbDevice, workout.summary)
-
-        if (gpxFile == null) {
-            GB.toast(requireContext(),
-                getString(R.string.no_gpx_track_in_activity_toast), Toast.LENGTH_LONG, GB.INFO)
-            return
-        }
-
-        try {
-            AndroidUtils.viewFile(gpxFile.path, "application/gpx+xml", requireContext())
-        } catch (e: Exception) {
-            GB.toast(
-                requireContext(),
-                getString(R.string.unable_to_display_gpx_track_toast, e.localizedMessage),
-                Toast.LENGTH_LONG,
-                GB.ERROR,
-                e
-            )
-        }
-    }
-
-    private fun shareGpxTrack() {
-        val workout = currentWorkout ?: return
-        val activityTrackProvider = gbDevice.deviceCoordinator.getActivityTrackProvider(gbDevice, requireContext())
-        val gpxFile = ActivitySummaryUtils.getShareableGpxFile(activityTrackProvider, gbDevice, workout.summary)
-
-        if (gpxFile == null) {
-            GB.toast(requireContext(), getString(R.string.no_gpx_track_in_activity_toast), Toast.LENGTH_LONG, GB.INFO)
-            return
-        }
-
-        try {
-            AndroidUtils.shareFile(requireContext(), gpxFile, "application/gpx+xml")
-        } catch (e: Exception) {
-            GB.toast(
-                requireContext(),
-                getString(R.string.unable_to_share_gpx_track_toast, e.localizedMessage),
-                Toast.LENGTH_LONG,
-                GB.ERROR,
-                e
-            )
+        runWorkoutFileAction {
+            val context = requireContext()
+            val device = gbDevice
+            val file = withContext(Dispatchers.IO) {
+                val provider = device.deviceCoordinator.getActivityTrackProvider(device, context)
+                ActivitySummaryUtils.getShareableGpxFile(provider, device, workout.summary)
+            }
+            if (file == null) {
+                GB.toast(context, getString(R.string.no_gpx_track_in_activity_toast), Toast.LENGTH_LONG, GB.INFO)
+            } else if (share) {
+                AndroidUtils.shareFile(requireActivity(), file, "application/gpx+xml")
+            } else {
+                AndroidUtils.viewFile(file.path, "application/gpx+xml", requireActivity())
+            }
         }
     }
 
@@ -915,6 +891,32 @@ class WorkoutDetailsFragment : Fragment(), MenuProvider {
                     GB.ERROR,
                     e
                 )
+            }
+        }
+    }
+
+    private fun runWorkoutFileAction(block: suspend () -> Unit) {
+        if (preparingWorkoutFile) return
+        preparingWorkoutFile = true
+        val context = requireContext()
+        val progress = Snackbar.make(binding.root, R.string.workout_export_preparing, Snackbar.LENGTH_INDEFINITE)
+        progress.show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LOG.error("Workout file action failed", e)
+                progress.dismiss()
+                MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.workout_gps_action_failed)
+                    .setMessage(R.string.workout_gps_action_failed_hint)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            } finally {
+                progress.dismiss()
+                preparingWorkoutFile = false
             }
         }
     }

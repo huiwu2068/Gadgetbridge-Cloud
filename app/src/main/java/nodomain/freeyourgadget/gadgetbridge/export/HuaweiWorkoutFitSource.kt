@@ -35,6 +35,7 @@ internal object HuaweiWorkoutFitSource {
         "RAW_GPS_FILE_LOCATION" to "gps.bin",
         "RAW_DETAILS_PATH" to "details.bin",
         "GPX_TRACK" to "track.gpx",
+        "GPX_FILE_LOCATION" to "huawei-track.gpx",
     )
 
     fun archive(summary: BaseActivitySummary): ByteArray {
@@ -44,25 +45,41 @@ internal object HuaweiWorkoutFitSource {
             val manifest = JSONObject().put("schema", "gadgetbridge.workout-source/v1")
             val tables = JSONObject()
             val attachments = JSONObject()
-            manifest.put("tables", tables).put("attachments", attachments)
+            val tableColumns = JSONObject()
+            val rowCounts = JSONObject()
+            manifest.put("tables", tables)
+                .put("attachments", attachments)
+                .put("tableColumns", tableColumns)
+                .put("rowCounts", rowCounts)
             GBApplication.acquireDbReadOnly().use { handler ->
                 val db = handler.daoSession.database
                 val base = BaseActivitySummaryDao.TABLENAME
                 val huawei = HuaweiWorkoutSummarySampleDao.TABLENAME
-                val rows = rows(db, base, "_id = ?", arrayOf(id.toString()), zip, attachments)
-                if (rows.length() != 1) throw IOException("Saved workout not found")
-                tables.put(base, rows)
-                val summaryRows = rows(db, huawei, "DEVICE_ID = ? AND USER_ID = ? AND START_TIMESTAMP = ?",
-                    arrayOf(summary.deviceId.toString(), summary.userId.toString(), (summary.startTime.time / 1000).toString()), zip, attachments)
-                if (summaryRows.length() > 1) throw IOException("Ambiguous Huawei workout")
-                tables.put(huawei, summaryRows)
-                if (summaryRows.length() == 1) {
-                    val workoutId = summaryRows.getJSONObject(0).getLong("WORKOUT_ID").toString()
-                    for (table in detailTables) {
-                        tables.put(table, rows(db, table, "WORKOUT_ID = ?", arrayOf(workoutId), zip, attachments))
-                    }
+                manifest.put("sqliteSchemaVersion", db.version)
+                fun columnsFor(table: String): JSONArray = columnDefinitions(db, table).also {
+                    tableColumns.put(table, it)
                 }
-                manifest.put("huaweiSourceRowPresent", summaryRows.length() == 1)
+                fun recordTable(table: String, values: JSONArray) {
+                    tables.put(table, values)
+                    rowCounts.put(table, values.length())
+                }
+                val baseRows = rows(db, base, columnsFor(base), "_id = ?", arrayOf(id.toString()), zip, attachments)
+                if (baseRows.length() != 1) throw IOException("Saved workout not found")
+                recordTable(base, baseRows)
+                val saved = baseRows.getJSONObject(0)
+                val summaryRows = rows(db, huawei, columnsFor(huawei), "DEVICE_ID = ? AND USER_ID = ? AND START_TIMESTAMP = ?",
+                    arrayOf(saved.getLong("DEVICE_ID").toString(), saved.getLong("USER_ID").toString(),
+                        (saved.getLong("START_TIME") / 1000).toString()), zip, attachments)
+                if (summaryRows.length() > 1) throw IOException("Ambiguous Huawei workout")
+                recordTable(huawei, summaryRows)
+                val workoutId = summaryRows.optJSONObject(0)?.getLong("WORKOUT_ID")?.toString()
+                for (table in detailTables) {
+                    val columns = columnsFor(table)
+                    val samples = if (workoutId == null) JSONArray() else
+                        rows(db, table, columns, "WORKOUT_ID = ?", arrayOf(workoutId), zip, attachments)
+                    recordTable(table, samples)
+                }
+                manifest.put("huaweiSourceRowPresent", workoutId != null)
             }
             zip.putNextEntry(ZipEntry("workout-source.json").apply { time = 0L })
             zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
@@ -71,10 +88,34 @@ internal object HuaweiWorkoutFitSource {
         return bytes.toByteArray()
     }
 
-    private fun rows(db: SQLiteDatabase, table: String, filter: String, args: Array<String>,
+    private fun columnDefinitions(db: SQLiteDatabase, table: String): JSONArray {
+        val columns = JSONArray()
+        db.rawQuery("PRAGMA table_info(\"$table\")", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                columns.put(JSONObject()
+                    .put("name", cursor.getString(1))
+                    .put("type", cursor.getString(2))
+                    .put("notNull", cursor.getInt(3) != 0)
+                    .put("default", if (cursor.isNull(4)) JSONObject.NULL else cursor.getString(4))
+                    .put("primaryKeyOrder", cursor.getInt(5)))
+            }
+        }
+        return columns
+    }
+
+    private fun rows(db: SQLiteDatabase, table: String, columns: JSONArray, filter: String, args: Array<String>,
                      zip: ZipOutputStream, attachments: JSONObject): JSONArray {
         val rows = JSONArray()
-        db.rawQuery("SELECT * FROM \"$table\" WHERE $filter ORDER BY rowid", args).use { cursor ->
+        // GreenDAO builds the Huawei sample tables WITHOUT ROWID. Their declared
+        // primary keys still give a stable order, including on migrated databases.
+        val primaryKey = (0 until columns.length()).map(columns::getJSONObject)
+            .filter { it.getInt("primaryKeyOrder") > 0 }
+            .sortedBy { it.getInt("primaryKeyOrder") }
+        val orderBy = if (primaryKey.isEmpty()) "" else
+            primaryKey.joinToString(prefix = " ORDER BY ") {
+                "\"" + it.getString("name").replace("\"", "\"\"") + "\""
+            }
+        db.rawQuery("SELECT * FROM \"$table\" WHERE $filter$orderBy", args).use { cursor ->
             while (cursor.moveToNext()) {
                 val row = JSONObject()
                 for (index in 0 until cursor.columnCount) {
@@ -82,6 +123,9 @@ internal object HuaweiWorkoutFitSource {
                     val attachmentName = pathColumns[column]
                     val value: Any = when {
                         cursor.isNull(index) -> JSONObject.NULL
+                        // The SQLite value is only a local path to a personal photo, not a workout measurement.
+                        // Don't expose local paths or quietly add the person's photo to a shared FIT file.
+                        column == "HEADER_PHOTO" -> JSONObject().put("localPhotoOmitted", true)
                         attachmentName != null -> {
                             val entry = "attachments/$attachmentName"
                             val file = FileUtils.tryFixPath(cursor.getString(index))

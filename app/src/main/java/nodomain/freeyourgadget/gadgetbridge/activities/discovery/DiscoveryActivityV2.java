@@ -33,6 +33,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.hardware.usb.UsbAccessory;
 import android.hardware.usb.UsbManager;
@@ -45,12 +46,14 @@ import android.os.ParcelUuid;
 import android.os.Parcelable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.InputType;
 import android.text.style.StyleSpan;
 import android.util.SparseArray;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.ListView;
@@ -60,6 +63,7 @@ import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresPermission;
@@ -68,6 +72,8 @@ import androidx.core.content.ContextCompat;
 import androidx.core.view.MenuProvider;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -89,6 +95,9 @@ import nodomain.freeyourgadget.gadgetbridge.activities.pairing.DevicePairingActi
 import nodomain.freeyourgadget.gadgetbridge.adapter.DeviceCandidateAdapter;
 import nodomain.freeyourgadget.gadgetbridge.adapter.SimpleIconListAdapter;
 import nodomain.freeyourgadget.gadgetbridge.devices.DeviceCoordinator;
+import nodomain.freeyourgadget.gadgetbridge.devices.huawei.HuaweiConstants;
+import nodomain.freeyourgadget.gadgetbridge.devices.huawei.HuaweiCoordinator;
+import nodomain.freeyourgadget.gadgetbridge.devices.huawei.HuaweiFreebudsCoordinator;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDeviceCandidate;
 import nodomain.freeyourgadget.gadgetbridge.model.DeviceType;
@@ -657,6 +666,74 @@ public class DiscoveryActivityV2 extends AbstractGBActivity implements AdapterVi
     }
 
     private void startPair(final GBDeviceCandidate deviceCandidate, final DeviceCoordinator coordinator) {
+        if (coordinator instanceof HuaweiCoordinator && !(coordinator instanceof HuaweiFreebudsCoordinator)) {
+            askHuaweiAccountBeforePairing(deviceCandidate, () -> launchPairing(deviceCandidate, coordinator));
+            return;
+        }
+        launchPairing(deviceCandidate, coordinator);
+    }
+
+    private void askHuaweiAccountBeforePairing(final GBDeviceCandidate candidate, final Runnable startPairing) {
+        final SharedPreferences prefs = GBApplication.getDeviceSpecificSharedPrefs(candidate.getMacAddress());
+        if (prefs == null) {
+            GB.toast(this, R.string.huawei_pairing_account_save_error, Toast.LENGTH_LONG, GB.ERROR);
+            return;
+        }
+        final String previous = prefs.getString(HuaweiConstants.PREF_HUAWEI_ACCOUNT, "");
+
+        final TextInputLayout field = new TextInputLayout(this);
+        field.setPaddingRelative((int) (24 * getResources().getDisplayMetrics().density), 0,
+                (int) (24 * getResources().getDisplayMetrics().density), 0);
+        field.setHint(getString(R.string.huawei_pairing_account_hint));
+        final TextInputEditText input = new TextInputEditText(field.getContext());
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setSaveEnabled(false);
+        field.addView(input);
+        if (previous != null && !previous.trim().isEmpty()) {
+            input.setText(previous);
+            input.setSelection(input.length());
+        }
+
+        final MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.huawei_pairing_account_title)
+                .setMessage(R.string.huawei_pairing_account_message)
+                .setView(field)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.huawei_pairing_account_continue, null);
+        if (previous == null || previous.trim().isEmpty()) {
+            builder.setNeutralButton(R.string.huawei_pairing_account_skip, (d, which) ->
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.huawei_pairing_account_skip)
+                            .setMessage(R.string.huawei_pairing_account_skip_warning)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok, (warning, confirm) -> startPairing.run())
+                            .show());
+        }
+
+        final AlertDialog dialog = builder.create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            final String entered = Objects.toString(input.getText(), "");
+            switch (HuaweiAccountPairing.saveThenStart(entered,
+                    id -> prefs.edit().putString(HuaweiConstants.PREF_HUAWEI_ACCOUNT, id).commit(),
+                    () -> { dialog.dismiss(); startPairing.run(); })) {
+                case INVALID_ID:
+                    field.setError(getString(R.string.huawei_pairing_account_invalid));
+                    break;
+                case SAVE_FAILED:
+                    field.setError(getString(R.string.huawei_pairing_account_save_error));
+                    break;
+                case STARTED:
+                    break;
+            }
+        });
+    }
+
+    private void launchPairing(final GBDeviceCandidate deviceCandidate, final DeviceCoordinator coordinator) {
         final Class<? extends Activity> pairingActivity = coordinator.getPairingActivity();
         final Intent intent = new Intent(this, pairingActivity != null ? pairingActivity : DevicePairingActivity.class);
         intent.putExtra(DeviceCoordinator.EXTRA_DEVICE_CANDIDATE, deviceCandidate);

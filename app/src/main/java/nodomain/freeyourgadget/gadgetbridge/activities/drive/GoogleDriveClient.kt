@@ -42,6 +42,7 @@ internal object GoogleDriveClient {
         val dbPath: String = FOLDER_NAME
     )
     data class Folder(val id: String, val path: String)
+    data class FolderPage(val folders: List<Folder>, val next: String?)
     class ApiError(val status: Int) : IOException("Google Drive HTTP $status")
     class ReconnectRequired : IOException("Google Drive authorization needs user attention")
     class FolderUnavailable : IOException("Drive folder is not available to the application or is shared")
@@ -117,6 +118,42 @@ internal object GoogleDriveClient {
         if (previous?.account?.id == account.id) return previous.copy(account = account)
         val folder = resolveFolder(token, FOLDER_NAME)
         return Destination(account, folder.id)
+    }
+
+    fun privateFolderPage(token: String, parent: String, page: String? = null): FolderPage {
+        if (!parent.matches(Regex("[a-zA-Z0-9_-]+"))) throw FolderUnavailable()
+        val url = "$API/files".toHttpUrl().newBuilder()
+            .addQueryParameter("q", "trashed = false and '$parent' in parents and mimeType = '$FOLDER_MIME' and 'me' in owners")
+            .addQueryParameter("orderBy", "name_natural")
+            .addQueryParameter("fields", "nextPageToken,files(id,name,shared,capabilities(canAddChildren))")
+            .addQueryParameter("pageSize", "100")
+            .apply { if (page != null) addQueryParameter("pageToken", page) }
+            .build()
+        val response = read(token, Request.Builder().url(url))
+        val entries = response.getJSONArray("files")
+        val folders = (0 until entries.length()).mapNotNull { index ->
+            val entry = entries.getJSONObject(index)
+            val id = entry.optString("id")
+            if (!id.matches(Regex("[a-zA-Z0-9_-]+")) || !entry.has("shared") ||
+                entry.getBoolean("shared") || entry.optJSONObject("capabilities")?.optBoolean("canAddChildren") != true
+            ) null else Folder(id, entry.getString("name"))
+        }
+        return FolderPage(folders, response.optString("nextPageToken").takeIf(String::isNotEmpty))
+    }
+
+    fun validatePrivateFolder(token: String, id: String): String =
+        privateFolder(token, id).getString("id")
+
+    fun createPrivateChildFolder(token: String, parent: String, name: String): Folder {
+        require(name.isNotBlank() && name.length <= 100 && name !in setOf(".", "..") &&
+            name.none { it == '/' || it.isISOControl() })
+        if (parent != "root") privateFolder(token, parent)
+        val body = JSONObject().put("name", name).put("mimeType", FOLDER_MIME)
+            .put("appProperties", JSONObject().put("gadgetbridge", TAG))
+        if (parent != "root") body.put("parents", JSONArray().put(parent))
+        val create = "$API/files".toHttpUrl().newBuilder().addQueryParameter("fields", "id").build()
+        val id = read(token, Request.Builder().url(create).post(body.toString().toRequestBody(JSON))).getString("id")
+        return Folder(validatePrivateFolder(token, id), name)
     }
 
     /**

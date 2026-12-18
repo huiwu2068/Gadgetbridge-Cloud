@@ -45,21 +45,23 @@ public final class ActivitySummaryUtils {
     public static File getShareableGpxFile(final ActivityTrackProvider activityTrackProvider,
                                            @Nullable final GBDevice device,
                                            final BaseActivitySummary summary) {
-        if (activityTrackProvider == null) {
-            return null;
+        final String gpxPath = summary.getGpxTrack();
+        final File attached = gpxPath != null ? FileUtils.tryFixPath(new File(gpxPath)) : null;
+        final boolean hasReadableAttachment = attached != null && attached.isFile() && attached.canRead();
+        if (hasReadableAttachment && (activityTrackProvider == null || activityTrackProvider instanceof GpxActivityTrackProvider)
+                && !ElevationTiles.isActive(GBApplication.getContext(), device)) {
+            return attached;
         }
 
-        if (activityTrackProvider instanceof GpxActivityTrackProvider && !ElevationTiles.isActive(GBApplication.getContext(), device)) {
-            // Avoid re-processing what already is a gpx file, unless elevation tiles may correct it
-            final String gpxTrack = summary.getGpxTrack();
-            if (gpxTrack != null) {
-                return FileUtils.tryFixPath(new File(gpxTrack));
-            }
+        final ActivityTrack activityTrack;
+        try {
+            activityTrack = resolveExportableTrack(activityTrackProvider, device, summary);
+        } catch (final RuntimeException e) {
+            LOG.warn("Failed to resolve workout route", e);
+            return hasReadableAttachment ? attached : null;
         }
-
-        final ActivityTrack activityTrack = resolveExportableTrack(activityTrackProvider, device, summary);
-        if (activityTrack == null) {
-            return null;
+        if (!hasLocation(activityTrack)) {
+            return hasReadableAttachment ? attached : null;
         }
 
         try {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="huawei_pairing_account_title">Use your existing Huawei account</string>
+    <string name="huawei_pairing_account_hint">17-digit Huawei account ID</string>
+    <string name="huawei_pairing_account_message">Enter the same account ID already used with this watch. Gadgetbridge will save it on this phone before pairing. Bluetooth confirmation may still be required.</string>
+    <string name="huawei_pairing_account_continue">Save and pair</string>
+    <string name="huawei_pairing_account_invalid">Enter exactly 17 digits, not a phone number or password.</string>
+    <string name="huawei_pairing_account_save_error">Could not save the account ID. Pairing has not started.</string>
+    <string name="huawei_pairing_account_skip">Continue without an ID</string>
+    <string name="huawei_pairing_account_skip_warning">If the watch already uses a Huawei account, go back and enter that account ID first. Continuing without it can cause authentication problems.</string>
+</resources>

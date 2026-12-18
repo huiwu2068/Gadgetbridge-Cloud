@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -204,22 +205,35 @@ class GoogleDriveActivity : AppCompatActivity() {
             getString(R.string.drive_api_connected, destination.account.email.ifBlank { getString(R.string.drive_api_google_account) }, destination.workoutPath, destination.dbPath)
         }
         val autoStatus = GoogleDriveClient.workoutStatus(this)?.let { getString(R.string.drive_api_auto_status, it) }
-        state.text = listOfNotNull(base, autoStatus, feedback).joinToString("\n\n")
+        val pendingFile = selectedArchive() != null
+        val guidance = when {
+            destination == null && GoogleApiAvailability.getInstance()
+                .isGooglePlayServicesAvailable(this) != ConnectionResult.SUCCESS ->
+                getString(R.string.drive_api_no_play)
+            destination == null -> getString(R.string.drive_api_link_first)
+            !pendingFile -> getString(R.string.drive_api_select_workout_first)
+            else -> null
+        }
+        state.text = listOfNotNull(base, guidance, autoStatus, feedback).distinct().joinToString("\n\n")
         drawing = true
         autoWorkouts.isChecked = GoogleDriveClient.autoWorkouts(this)
         autoDatabase.isChecked = GoogleDriveClient.autoDatabase(this)
         drawing = false
-        workoutPath.isEnabled = !busy && destination != null
-        dbPath.isEnabled = !busy && destination != null
-        fullNow.isEnabled = !busy && destination != null
-        autoWorkouts.isEnabled = !busy && destination != null
-        autoDatabase.isEnabled = !busy && destination != null
+        listOf(workoutPath, dbPath, fullNow, autoWorkouts, autoDatabase, unlink).forEach { control ->
+            control.visibility = if (destination != null) View.VISIBLE else View.GONE
+            control.isEnabled = !busy
+        }
+        upload.visibility = if (destination != null && pendingFile) View.VISIBLE else View.GONE
+        upload.isEnabled = !busy
         connect.isEnabled = !busy
-        upload.isEnabled = !busy && destination != null && selectedArchive() != null
-        unlink.isEnabled = !busy && destination != null
     }
 
     private fun editPath(database: Boolean) {
+        if (GoogleDriveClient.linked(this) == null) return
+        if (database) request("db_browse") else editPathManually(false)
+    }
+
+    private fun editPathManually(database: Boolean) {
         val current = GoogleDriveClient.linked(this) ?: return
         val input = EditText(this).apply {
             isSingleLine = true
@@ -237,6 +251,15 @@ class GoogleDriveActivity : AppCompatActivity() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun saveDatabaseFolder(original: GoogleDriveClient.Destination, folder: GoogleDriveClient.Folder) {
+        val current = GoogleDriveClient.linked(this) ?: throw GoogleDriveClient.AccountChanged()
+        if (current.account.id != original.account.id) throw GoogleDriveClient.AccountChanged()
+        val updated = current.copy(dbFolderId = folder.id, dbPath = folder.path)
+        GoogleDriveClient.save(this, updated)
+        PeriodicDbExporter.scheduleNextExecution(this)
+        draw()
     }
 
     private fun request(action: String, path: String? = null) {
@@ -286,6 +309,16 @@ class GoogleDriveActivity : AppCompatActivity() {
                     GoogleDriveClient.save(this@GoogleDriveActivity, destination)
                     PeriodicDbExporter.scheduleNextExecution(this@GoogleDriveActivity)
                     done()
+                } else if (action == "db_browse") {
+                    val dest = GoogleDriveClient.linked(this@GoogleDriveActivity) ?: throw GoogleDriveClient.AccountChanged()
+                    val initial = withContext(Dispatchers.IO) {
+                        if (GoogleDriveClient.account(token).id != dest.account.id) throw GoogleDriveClient.AccountChanged()
+                        GoogleDriveClient.privateFolderPage(token, "root")
+                    }
+                    done()
+                    DriveFolderBrowser(this@GoogleDriveActivity, token,
+                        onSelected = { folder -> saveDatabaseFolder(dest, folder) },
+                        onManual = { editPathManually(true) }).show(initial)
                 } else if (action.endsWith("_path")) {
                     val destination = GoogleDriveClient.linked(this@GoogleDriveActivity) ?: throw GoogleDriveClient.AccountChanged()
                     if (path.isNullOrBlank()) throw IllegalArgumentException()

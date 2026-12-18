@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_gps_action_failed">Could not open the GPS route</string>
+    <string name="workout_gps_action_failed_hint">Check that this workout has recorded GPS data and that a GPX viewer is installed if you want to open the file.</string>
+</resources>

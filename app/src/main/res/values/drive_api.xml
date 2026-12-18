@@ -25,10 +25,21 @@
     <string name="drive_api_auto_uploaded_at">Upload confirmed at %1$s</string>
     <string name="drive_api_auto_workout_consent">Future Huawei workout syncs may include routes and heart-rate samples. Only turn this on if you want those workouts in your private Drive folder.</string>
     <string name="drive_api_workout_path">Set workout folder</string>
-    <string name="drive_api_db_path">Set database folder</string>
+    <string name="drive_api_db_path">Choose database backup folder</string>
     <string name="drive_api_path_hint">Enter a My Drive path such as Backups/Workouts, or paste a link to a private folder this app can already access. Missing visible path components will be created. Existing folders that have not been authorized cannot be selected by name.</string>
     <string name="drive_api_path_error">Folder unavailable. Choose a private folder accessible to this app, or use a fresh path.</string>
     <string name="drive_api_full_backup">Upload a full backup ZIP now</string>
     <string name="drive_api_full_backup_consent">Back up the full activity database and device data files to your private Drive folder? This may include routes, heart rate and other health records.</string>
     <string name="drive_api_full_queued">Full backup queued. Keep network access available.</string>
+    <string name="workout_export_drive_single_fit_hint">A single workout is uploaded as one FIT file. Connect Google Drive on the next screen if it is not linked.</string>
+    <string name="drive_api_link_first">Connect a Google account first. Folder and upload controls appear after Google authorization succeeds. A preview APK without publisher OAuth registration cannot authorize Drive.</string>
+    <string name="drive_api_select_workout_first">To upload an individual workout now, first export it from the Workouts list and choose Google Drive.</string>
+    <string name="drive_api_my_drive">My Drive</string>
+    <string name="drive_api_parent_folder">Up one folder</string>
+    <string name="drive_api_more_folders">Show more folders</string>
+    <string name="drive_api_create_folder">New folder</string>
+    <string name="drive_api_manual_folder">Enter a path or folder link</string>
+    <string name="drive_api_use_this_folder">Use this folder</string>
+    <string name="drive_api_folder_name_error">Enter a folder name without slashes.</string>
+    <string name="drive_api_folder_browse_error">Could not open or use this private folder.</string>
 </resources>

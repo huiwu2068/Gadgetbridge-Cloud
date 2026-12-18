@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_reset_fetch_choose_device">Choose a device to reset its sync date</string>
+    <string name="workout_reset_fetch_date_for_device">Reset sync date: %1$s</string>
+    <string name="workout_reset_fetch_no_supported_device">No device supports workout sync.</string>
+</resources>

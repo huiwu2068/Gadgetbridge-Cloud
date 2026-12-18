@@ -25,10 +25,21 @@
     <string name="drive_api_auto_uploaded_at">%1$s 已确认上传</string>
     <string name="drive_api_auto_workout_consent">以后同步的华为运动记录可能含轨迹和心率。只有你确认愿意把这些记录传到私人 Drive 文件夹时，才打开此选项。</string>
     <string name="drive_api_workout_path">设置运动导出路径</string>
-    <string name="drive_api_db_path">设置数据库备份路径</string>
+    <string name="drive_api_db_path">选择整体备份文件夹</string>
     <string name="drive_api_path_hint">输入相对于「我的云端硬盘」的路径，如 备份/运动；或粘贴本应用已获授权的私人文件夹链接。新路径会创建文件夹，未经授权的已有文件夹不能按名称选中。</string>
     <string name="drive_api_path_error">目录不可用。请选择本应用有权访问的私人文件夹，或输入新路径。</string>
     <string name="drive_api_full_backup">立即上传全量备份 ZIP</string>
     <string name="drive_api_full_backup_consent">将完整 SQLite 和设备数据文件备份到私人 Drive？其中可能包含轨迹、心率及其他健康记录。</string>
     <string name="drive_api_full_queued">全量备份已排队，请保持网络可用。</string>
+    <string name="workout_export_drive_single_fit_hint">单次运动上传一个 FIT 文件，无需勾选格式。尚未连接 Drive 时，请在下一页先授权。</string>
+    <string name="drive_api_link_first">请先连接 Google 账号。授权成功后才会显示目录和上传选项。发布方尚未为安装包注册 OAuth 时，预览版无法授权。</string>
+    <string name="drive_api_select_workout_first">要手动上传一次运动，请先在「锻炼」列表中导出该记录，并选择 Google Drive。</string>
+    <string name="drive_api_my_drive">我的云端硬盘</string>
+    <string name="drive_api_parent_folder">上一级</string>
+    <string name="drive_api_more_folders">显示更多文件夹</string>
+    <string name="drive_api_create_folder">新建文件夹</string>
+    <string name="drive_api_manual_folder">手动输入路径或链接</string>
+    <string name="drive_api_use_this_folder">使用此文件夹</string>
+    <string name="drive_api_folder_name_error">请输入不含斜杠的文件夹名。</string>
+    <string name="drive_api_folder_browse_error">无法打开或使用此私人文件夹。</string>
 </resources>
