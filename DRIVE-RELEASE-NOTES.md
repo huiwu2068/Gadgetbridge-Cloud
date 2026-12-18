@@ -27,3 +27,7 @@ Changes in this release:
 - **Backup coverage:** A full backup archives the local Gadgetbridge database and its persistent companion files. It includes the daily health data and workouts already saved locally, including stored tracks. It does not fetch new records from the watch, and the workout list filters do not affect the backup.
 
 The Preview 5 APK was built and its signature checked for the existing Cloud Preview package. The Huawei FIT query fix was verified against the table schema; live watch sync and Google Drive authorization/upload still need end-to-end Android testing.
+
+## Huawei account ID hotfix (version code 262)
+
+The pre-pairing dialog now accepts 17- and 18-digit Huawei account IDs and preserves the full value, including leading zeros. Use the original account ID; do not shorten it or delete the device to try again. This change fixes the input check, not every cause of Bluetooth authentication failure.

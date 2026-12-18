@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 /** Validates and stores the user's existing Huawei account ID before launching pairing. */
 final class HuaweiAccountPairing {
-    private static final Pattern ACCOUNT = Pattern.compile("[0-9]{17}");
+    private static final Pattern ACCOUNT = Pattern.compile("[0-9]{17,18}");
 
     enum Result { STARTED, INVALID_ID, SAVE_FAILED }
 

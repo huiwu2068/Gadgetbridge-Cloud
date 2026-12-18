@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="huawei_pairing_account_title">使用原有华为账号</string>
-    <string name="huawei_pairing_account_hint">17 位数字的华为账号 ID</string>
+    <string name="huawei_pairing_account_hint">华为账号 ID（17 或 18 位数字）</string>
     <string name="huawei_pairing_account_message">请输入这块手表原来使用的华为账号 ID。Gadgetbridge 会先将它保存到本机，再开始配对。系统仍可能要求确认蓝牙配对。</string>
     <string name="huawei_pairing_account_continue">保存并配对</string>
-    <string name="huawei_pairing_account_invalid">请输入 17 位数字的账号 ID，不是手机号或密码。</string>
+    <string name="huawei_pairing_account_invalid">请输入完整的 17 或 18 位华为账号 ID，不是手机号或密码。</string>
     <string name="huawei_pairing_account_save_error">无法保存账号 ID，尚未开始配对。</string>
     <string name="huawei_pairing_account_skip">不填 ID，继续配对</string>
     <string name="huawei_pairing_account_skip_warning">如果手表已绑定华为账号，建议返回并填入原来的账号 ID。不填直接配对可能导致认证失败。</string>

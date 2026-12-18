@@ -17,8 +17,17 @@ public class HuaweiAccountPairingTest {
     }
 
     @Test
+    public void eighteenDigitIdIsSavedUnchangedBeforePairing() {
+        final List<String> events = new ArrayList<>();
+        final String id = "012345678901234567";
+        assertEquals(HuaweiAccountPairing.Result.STARTED, HuaweiAccountPairing.saveThenStart(
+                id, value -> events.add("saved:" + value), () -> events.add("pair")));
+        assertEquals(List.of("saved:" + id, "pair"), events);
+    }
+
+    @Test
     public void invalidIdsNeitherWriteNorPair() {
-        for (String id : List.of("", "0123456789012345", "012345678901234567", "012345AB890123456",
+        for (String id : List.of("", "0123456789012345", "0123456789012345678", "012345AB890123456",
                 "０１２３４５６７８９０１２３４５６")) {
             assertEquals(HuaweiAccountPairing.Result.INVALID_ID, HuaweiAccountPairing.saveThenStart(
                     id, value -> { fail("Unexpected write"); return false; }, () -> fail("Unexpected pairing")));
