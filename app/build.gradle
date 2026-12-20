@@ -145,7 +145,7 @@ android {
 
         // Note: always bump BOTH versionCode and versionName!
         versionName "2026.11.1"
-        versionCode 262
+        versionCode 263
         vectorDrawables.useSupportLibrary = true
         buildConfigField "String", "GIT_HASH_SHORT", "\"${getGitHashShort()}\""
         buildConfigField "String", "GIT_DIRTY_STATUS", "\"${getGitDirtyFlag()}\""
@@ -197,7 +197,7 @@ android {
         debug {
             debuggable false
             applicationIdSuffix ".cloudpreview"
-            versionNameSuffix "-cloud-preview6"
+            versionNameSuffix "-cloud-preview7"
             buildConfigField "boolean", "DRIVE_API_ENABLED", "true"
         }
         //debug {

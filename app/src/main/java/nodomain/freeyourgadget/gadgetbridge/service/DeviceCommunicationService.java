@@ -52,6 +52,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -78,9 +79,11 @@ import nodomain.freeyourgadget.gadgetbridge.GBException;
 import nodomain.freeyourgadget.gadgetbridge.R;
 import nodomain.freeyourgadget.gadgetbridge.activities.HeartRateUtils;
 import nodomain.freeyourgadget.gadgetbridge.devices.DeviceCoordinator;
+import nodomain.freeyourgadget.gadgetbridge.devices.huawei.huaweiwatchgt5.HuaweiWatchGT5Coordinator;
 import nodomain.freeyourgadget.gadgetbridge.externalevents.BluetoothConnectReceiver;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 import nodomain.freeyourgadget.gadgetbridge.service.btle.BLEScanService;
+import nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.HuaweiBRSupport;
 import nodomain.freeyourgadget.gadgetbridge.service.receivers.AutoConnectIntervalReceiver;
 import nodomain.freeyourgadget.gadgetbridge.util.GB;
 import nodomain.freeyourgadget.gadgetbridge.util.GBPrefs;
@@ -91,6 +94,7 @@ public class DeviceCommunicationService extends Service implements SharedPrefere
         private GBDevice device;
         private DeviceCoordinator coordinator;
         private DeviceSupport deviceSupport;
+        private final HuaweiAuthRetry huaweiAuthRetry = new HuaweiAuthRetry();
 
         public GBDevice getDevice() {
             return device;
@@ -136,6 +140,9 @@ public class DeviceCommunicationService extends Service implements SharedPrefere
     }
 
     private static final Logger LOG = LoggerFactory.getLogger(DeviceCommunicationService.class);
+
+    private static final long HUAWEI_AUTH_RETRY_DELAY_MS = 1000L;
+    private final Handler huaweiAuthRetryHandler = new Handler(Looper.getMainLooper());
 
     private DeviceSupportFactory mFactory;
     private final ArrayList<DeviceStruct> deviceStructs = new ArrayList<>(1);
@@ -512,7 +519,63 @@ public class DeviceCommunicationService extends Service implements SharedPrefere
         return registeredStruct;
     }
 
+    /**
+     * Called by the current Huawei support, not by an exported broadcast. Recreate the
+     * transport using the already registered device and run normal authentication again.
+     */
+    public void onHuaweiAuthenticationFailure(@NonNull final HuaweiBRSupport source) {
+        huaweiAuthRetryHandler.post(() -> {
+            final GBDevice device = source.getDevice();
+            final DeviceStruct registered = getDeviceStructOrNull(device);
+            if (!isCurrentHuaweiAuthAttempt(registered, source)) {
+                return;
+            }
+
+            switch (registered.huaweiAuthRetry.onFailure()) {
+                case RETRY -> huaweiAuthRetryHandler.postDelayed(() -> {
+                    if (!isCurrentHuaweiAuthAttempt(registered, source)
+                            || !registered.huaweiAuthRetry.startRetry()) {
+                        return;
+                    }
+                    if (closeFailedHuaweiConnection(device)) {
+                        LOG.info("Retrying Huawei authentication once with a fresh connection");
+                        connectToDevice(device, false, true);
+                    }
+                }, HUAWEI_AUTH_RETRY_DELAY_MS);
+                case STOP -> {
+                    source.reportPairingError(getString(R.string.authentication_failed_negotiation), false);
+                    closeFailedHuaweiConnection(device);
+                }
+                case IGNORE -> { }
+            }
+        });
+    }
+
+    private boolean isCurrentHuaweiAuthAttempt(@Nullable final DeviceStruct registered,
+                                               @NonNull final HuaweiBRSupport source) {
+        return registered != null
+                && registered.getCoordinator() instanceof HuaweiWatchGT5Coordinator
+                && registered.getDeviceSupport() instanceof ServiceDeviceSupport wrapper
+                && wrapper.wraps(source)
+                && source.getDevice().getState() == GBDevice.State.AUTHENTICATING;
+    }
+
+    private boolean closeFailedHuaweiConnection(final GBDevice device) {
+        try {
+            removeDeviceSupport(device);
+        } catch (final DeviceNotFoundException e) {
+            LOG.debug("Huawei device removed before auth retry", e);
+            return false;
+        }
+        device.setUpdateState(GBDevice.State.NOT_CONNECTED, this);
+        return true;
+    }
+
     private void connectToDevice(@Nullable final GBDevice device, final boolean firstTime) {
+        connectToDevice(device, firstTime, false);
+    }
+
+    private void connectToDevice(@Nullable final GBDevice device, final boolean firstTime, final boolean huaweiRetry) {
         final List<GBDevice> gbDevs = new ArrayList<>(2);
         final boolean fromExtra;
 
@@ -640,6 +703,9 @@ public class DeviceCommunicationService extends Service implements SharedPrefere
 
                 if (deviceSupport != null) {
                     try {
+                        if (!huaweiRetry) {
+                            registeredStruct.huaweiAuthRetry.begin(firstTime);
+                        }
                         final boolean connected;
                         if (firstTime) {
                             connected = deviceSupport.connectFirstTime();
@@ -1023,6 +1089,7 @@ public class DeviceCommunicationService extends Service implements SharedPrefere
             getPrefs().getPreferences().unregisterOnSharedPreferenceChangeListener(this);
         }
 
+        huaweiAuthRetryHandler.removeCallbacksAndMessages(null);
         LOG.debug("DeviceCommunicationService is being destroyed");
         super.onDestroy();
 

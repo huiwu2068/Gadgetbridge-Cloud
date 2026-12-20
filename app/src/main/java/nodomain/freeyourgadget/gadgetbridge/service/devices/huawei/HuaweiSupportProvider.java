@@ -104,11 +104,13 @@ import nodomain.freeyourgadget.gadgetbridge.entities.HuaweiSleepStatsSample;
 import nodomain.freeyourgadget.gadgetbridge.entities.HuaweiStressSample;
 import nodomain.freeyourgadget.gadgetbridge.entities.HuaweiWorkoutSummarySample;
 import nodomain.freeyourgadget.gadgetbridge.activities.drive.GoogleDriveWorkoutWorker;
+import nodomain.freeyourgadget.gadgetbridge.devices.huawei.huaweiwatchgt5.HuaweiWatchGT5Coordinator;
 import nodomain.freeyourgadget.gadgetbridge.export.AutoFitExporter;
 import nodomain.freeyourgadget.gadgetbridge.export.AutoGpxExporter;
 import nodomain.freeyourgadget.gadgetbridge.externalevents.gps.GBLocationProviderType;
 import nodomain.freeyourgadget.gadgetbridge.externalevents.gps.GBLocationService;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
+import nodomain.freeyourgadget.gadgetbridge.service.DeviceCommunicationService;
 import nodomain.freeyourgadget.gadgetbridge.entities.Alarm;
 import nodomain.freeyourgadget.gadgetbridge.entities.DaoSession;
 import nodomain.freeyourgadget.gadgetbridge.entities.Device;
@@ -264,6 +266,8 @@ public class HuaweiSupportProvider {
     private HuaweiCoordinator.HuaweiDeviceType huaweiType;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final long GT5_AUTH_WATCHDOG_MS = 20_000L;
+    private final Runnable gt5AuthWatchdog = this::retryExistingGt5Connection;
     private final Runnable batteryRunner = () -> {
         LOG.info("Running retrieving battery through runner.");
         getBatteryLevel();
@@ -517,6 +521,10 @@ public class HuaweiSupportProvider {
     protected nodomain.freeyourgadget.gadgetbridge.service.btbr.TransactionBuilder initializeDevice(nodomain.freeyourgadget.gadgetbridge.service.btbr.TransactionBuilder builder) {
         builder.setCallback(brSupport);
         builder.setDeviceState(GBDevice.State.AUTHENTICATING);
+        if (canRetryExistingGt5Connection()) {
+            handler.removeCallbacks(gt5AuthWatchdog);
+            handler.postDelayed(gt5AuthWatchdog, GT5_AUTH_WATCHDOG_MS);
+        }
         final GetLinkParamsRequest linkParamsReq = new GetLinkParamsRequest(this, builder);
         initializeDevice(linkParamsReq);
         return builder;
@@ -677,6 +685,21 @@ public class HuaweiSupportProvider {
         // TODO: Implement
     }
 
+    private boolean canRetryExistingGt5Connection() {
+        return !firstConnection && brSupport != null
+                && getCoordinator() instanceof HuaweiWatchGT5Coordinator
+                && context instanceof DeviceCommunicationService;
+    }
+
+    private boolean retryExistingGt5Connection() {
+        if (!canRetryExistingGt5Connection()) {
+            return false;
+        }
+        handler.removeCallbacks(gt5AuthWatchdog);
+        ((DeviceCommunicationService) context).onHuaweiAuthenticationFailure(brSupport);
+        return true;
+    }
+
     RequestCallback configureReq = new RequestCallback() {
         @Override
         public void call() {
@@ -686,6 +709,9 @@ public class HuaweiSupportProvider {
         @Override
         public void timeout(Request request) {
             LOG.error("Authentication timed out");
+            if (retryExistingGt5Connection()) {
+                return;
+            }
             (leSupport != null ? leSupport : brSupport).reportPairingError(context.getString(R.string.authentication_failed_negotiation), false);
             // Reconnect as no communication can succeed after this point
             final GBDevice device = getDevice();
@@ -697,6 +723,9 @@ public class HuaweiSupportProvider {
         @Override
         public void handleException(Request.ResponseParseException e) {
             LOG.error("Authentication exception", e);
+            if (retryExistingGt5Connection()) {
+                return;
+            }
             (leSupport != null ? leSupport : brSupport).reportPairingError(context.getString(R.string.authentication_failed_negotiation), false);
             // Disconnect as no communication can succeed after this point
             final GBDevice device = getDevice();
@@ -780,6 +809,7 @@ public class HuaweiSupportProvider {
     }
 
     protected void initializeDeviceConfigure() {
+        handler.removeCallbacks(gt5AuthWatchdog);
         // The PAKE/STS path authenticates with its own session keys and never populates the packet
         // secret key. AsynchronousResponse takes that key being non-null as its "auth has finished"
         // signal and silently drops every unsolicited packet while it is null, which kills all
@@ -2833,6 +2863,7 @@ public class HuaweiSupportProvider {
     }
 
     public void dispose() {
+        handler.removeCallbacks(gt5AuthWatchdog);
         stopBatteryRunnerDelayed();
         huaweiFileDownloadManager.dispose();
         huaweiP2PManager.unregisterAllService();

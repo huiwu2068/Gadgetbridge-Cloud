@@ -32,6 +32,7 @@ import java.util.UUID;
 
 import nodomain.freeyourgadget.gadgetbridge.deviceevents.GBDeviceEventCameraRemote;
 import nodomain.freeyourgadget.gadgetbridge.devices.huawei.HuaweiConstants;
+import nodomain.freeyourgadget.gadgetbridge.devices.huawei.huaweiwatchgt5.HuaweiWatchGT5Coordinator;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 import nodomain.freeyourgadget.gadgetbridge.model.CalendarEventSpec;
 import nodomain.freeyourgadget.gadgetbridge.model.CallSpec;
@@ -71,9 +72,18 @@ public class HuaweiBRSupport extends AbstractBTBRDeviceSupport {
     }
 
     @Override
+    public boolean connect() {
+        // The service may reuse support from the original pairing on a later reconnect.
+        if (getDevice().getDeviceCoordinator() instanceof HuaweiWatchGT5Coordinator) {
+            supportProvider.setFirstConnection(false);
+        }
+        return super.connect();
+    }
+
+    @Override
     public boolean connectFirstTime() {
         supportProvider.setFirstConnection(true);
-        return connect();
+        return super.connect();
     }
 
     @Override

@@ -31,3 +31,14 @@ The Preview 5 APK was built and its signature checked for the existing Cloud Pre
 ## Huawei account ID hotfix (version code 262)
 
 The pre-pairing dialog now accepts 17- and 18-digit Huawei account IDs and preserves the full value, including leading zeros. Use the original account ID; do not shorten it or delete the device to try again. This change fixes the input check, not every cause of Bluetooth authentication failure.
+
+
+## Huawei WATCH GT 5 series: automatic authentication retry
+
+For a registered GT 5 or GT 5 Pro, the Bluetooth connection service retries normal
+authentication once after an error or stall, with a fresh connection to the same
+device. It does not remove the device, change the Huawei account ID, clear the app
+database, or invoke first-time pairing. A second authentication failure is reported
+instead of looping. Android and the watch still enforce their existing access and
+pairing requirements. If Huawei Health has invalidated the existing pairing,
+re-authentication may still be necessary. This change needs validation on a watch.
