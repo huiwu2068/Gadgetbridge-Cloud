@@ -145,7 +145,7 @@ android {
 
         // Note: always bump BOTH versionCode and versionName!
         versionName "2026.11.1"
-        versionCode 263
+        versionCode 264
         vectorDrawables.useSupportLibrary = true
         buildConfigField "String", "GIT_HASH_SHORT", "\"${getGitHashShort()}\""
         buildConfigField "String", "GIT_DIRTY_STATUS", "\"${getGitDirtyFlag()}\""
@@ -199,6 +199,16 @@ android {
             applicationIdSuffix ".cloudpreview"
             versionNameSuffix "-cloud-preview7"
             buildConfigField "boolean", "DRIVE_API_ENABLED", "true"
+        }
+        cloud {
+            applicationIdSuffix ".cloud"
+            versionNameSuffix "-cloud"
+            debuggable false
+            minifyEnabled false
+            matchingFallbacks = ["debug"]
+            buildConfigField "boolean", "DRIVE_API_ENABLED", "true"
+            // Assemble an unsigned artifact; scripts/sign-cloud-apk.sh enforces the stable signer.
+            signingConfig = null
         }
         //debug {
         //    minifyEnabled true

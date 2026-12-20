@@ -42,3 +42,22 @@ database, or invoke first-time pairing. A second authentication failure is repor
 instead of looping. Android and the watch still enforce their existing access and
 pairing requirements. If Huawei Health has invalidated the existing pairing,
 re-authentication may still be necessary. This change needs validation on a watch.
+
+## Stable Cloud build and migration
+
+The stable Cloud build uses `nodomain.freeyourgadget.gadgetbridge.cloud`.
+It can coexist with earlier builds using `.cloudpreview` or with upstream Gadgetbridge.
+Before switching, export a backup from the old app and import it into the new one;
+keep the old installation until records are verified. A watch may need to be paired again.
+Android Google Drive authorization must be configured for the new package and release
+certificate, and users authorize their own accounts again.
+
+```sh
+./gradlew :app:testMainlineCloudUnitTest --tests '*.HuaweiAuthRetryTest' :app:assembleMainlineCloud
+scripts/sign-cloud-apk.sh unsigned.apk signed.apk encrypted-keystore.p12 password-file
+```
+
+Pass the assembled APK in place of `unsigned.apk`. Keep the encrypted key backup and
+unlock password outside the repository and have separate recovery custody. The signing
+script refuses APKs for another package or another signing certificate. Do not upload
+a test fixture, an unsigned APK, or a signing credential to a GitHub Release.
