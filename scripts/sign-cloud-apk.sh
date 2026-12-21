@@ -12,7 +12,7 @@ output=$2
 keystore=$3
 password_file=$4
 expected_package='nodomain.freeyourgadget.gadgetbridge.cloud'
-expected_sha256='c4688bfbb9bb4b5a85eb27182d4ef9c66cc2f3c864d0cd48225264be9296ff1a'
+expected_sha256='959f86f375d173f0dae09f2984f651be6c32acae3dde64b90d59fae79f408aed'
 if [[ -e "$output" || ! -s "$input" || ! -s "$keystore" || ! -s "$password_file" ]]; then
   echo 'Missing input or existing output; signing stopped.' >&2
   exit 1
